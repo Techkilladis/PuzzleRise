@@ -7,6 +7,8 @@ export async function scheduleAlarm(alarm: {
   minute: number;
   ampm: "AM" | "PM";
   repeatDays: number[];
+  soundUri?: string;
+  soundName?: string;
 }) {
   const { id, name, hour, minute, ampm, repeatDays } = alarm;
 
@@ -39,11 +41,11 @@ export async function scheduleAlarm(alarm: {
           body: `Time to wake up! (${timeString})`,
           data: { alarmId: id },
           sound: true,
-          channelId: "alarm-channel-v2",
         },
         trigger: {
           type: N.SchedulableTriggerInputTypes.DATE,
           date: triggerDate,
+          channelId: "alarm-channel-v2",
         } as any,
       });
       notificationIds.push(noteId);
@@ -60,7 +62,6 @@ export async function scheduleAlarm(alarm: {
             body: `Time to wake up! (${timeString})`,
             data: { alarmId: id },
             sound: true,
-            channelId: "alarm-channel-v2",
           },
           trigger: {
             type: N.SchedulableTriggerInputTypes.WEEKLY,
@@ -68,6 +69,7 @@ export async function scheduleAlarm(alarm: {
             hour: hour24,
             minute: minute,
             repeats: true,
+            channelId: "alarm-channel-v2",
           } as any,
         });
         notificationIds.push(noteId);
@@ -92,30 +94,32 @@ export async function cancelAlarm(alarm: { notificationIds?: string[] }) {
   }
 }
 
-export function getRemainingTimeText(
-  hour: number,
-  minute: number,
-  ampm: "AM" | "PM",
-  repeatDays: number[]
-): string {
+export function getNextAlarmDate(
+  alarm: {
+    hour: number;
+    minute: number;
+    ampm: "AM" | "PM";
+    repeatDays?: number[];
+  },
+  now: Date
+): Date {
+  const { hour, minute, ampm, repeatDays } = alarm;
+
   // Convert 12-hour to 24-hour
   let hour24 = hour;
   if (ampm === "PM" && hour < 12) hour24 += 12;
   if (ampm === "AM" && hour === 12) hour24 = 0;
 
-  const now = new Date();
-  let target = new Date();
+  const target = new Date(now);
   target.setHours(hour24);
   target.setMinutes(minute);
   target.setSeconds(0);
   target.setMilliseconds(0);
 
   if (repeatDays && repeatDays.length > 0) {
-    // Repeating alarm - find the next upcoming day in repeatDays
-    // repeatDays has 1=Sun, 2=Mon, ..., 7=Sat.
-    // JS Date getDay() returns 0=Sun, 1=Mon, ..., 6=Sat.
-    let minDiffMs = Infinity;
     const currentDayOfWeek = now.getDay() + 1; // 1=Sun, 2=Mon, ..., 7=Sat
+    let minDiffMs = Infinity;
+    let finalTarget = new Date(target);
 
     for (const day of repeatDays) {
       let dayDiff = day - currentDayOfWeek;
@@ -134,18 +138,29 @@ export function getRemainingTimeText(
       const diff = potentialTarget.getTime() - now.getTime();
       if (diff < minDiffMs) {
         minDiffMs = diff;
+        finalTarget = potentialTarget;
       }
     }
-
-    return formatRemainingMs(minDiffMs);
+    return finalTarget;
   } else {
     // One-time alarm
     if (target.getTime() <= now.getTime()) {
       target.setDate(target.getDate() + 1);
     }
-    const diff = target.getTime() - now.getTime();
-    return formatRemainingMs(diff);
+    return target;
   }
+}
+
+export function getRemainingTimeText(
+  hour: number,
+  minute: number,
+  ampm: "AM" | "PM",
+  repeatDays: number[]
+): string {
+  const now = new Date();
+  const nextTarget = getNextAlarmDate({ hour, minute, ampm, repeatDays }, now);
+  const diff = nextTarget.getTime() - now.getTime();
+  return formatRemainingMs(diff);
 }
 
 function formatRemainingMs(ms: number): string {

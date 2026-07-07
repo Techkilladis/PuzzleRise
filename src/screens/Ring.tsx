@@ -52,8 +52,12 @@ export function Ring() {
 
         if (!isMounted) return;
 
+        const source = item?.soundUri
+          ? { uri: item.soundUri }
+          : (asset.localUri ? { uri: asset.localUri } : require("../../assets/alarm.mp3"));
+
         const res = await Audio.Sound.createAsync(
-          asset.localUri ? { uri: asset.localUri } : require("../../assets/alarm.mp3"),
+          source,
           { shouldPlay: true, isLooping: true }
         );
         
@@ -76,7 +80,7 @@ export function Ring() {
         sound.unloadAsync().catch(() => {});
       }
     };
-  }, []);
+  }, [item?.soundUri]);
 
   return (
     <View style={styles.base}>
@@ -91,7 +95,7 @@ export function Ring() {
           mathQuestionCount={item?.mathQuestionCount || 3}
         />
       ) : (
-        <PuzzleChallenge onSuccess={dismiss} />
+        <PuzzleChallenge onSuccess={dismiss} puzzleBoxCount={item?.puzzleBoxCount || 3} />
       )}
     </View>
   );

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   Pressable,
   ScrollView,
   Modal,
+  BackHandler,
 } from "react-native";
 import { store } from "../store";
 import { ClockPicker } from "../components/ClockPicker";
@@ -17,8 +18,24 @@ import { MathChallenge } from "../components/Math";
 import { Puzzle as PuzzleChallenge } from "../components/Puzzle";
 import { getRemainingTimeText } from "../utils/notifications";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import * as DocumentPicker from "expo-document-picker";
+import { Audio } from "expo-av";
+import * as FileSystem from "expo-file-system/legacy";
 
 const DAYS_SHORT = ["S", "M", "T", "W", "T", "F", "S"];
+
+const DEFAULT_SOUNDS = [
+  { id: "default", name: "Default Alarm", uri: "" },
+  { id: "beep-1", name: "Classic Beep 1", uri: "https://raw.githubusercontent.com/rse/soundfx/master/soundfx.d/beep1.mp3" },
+  { id: "beep-2", name: "Electronic Beep 2", uri: "https://raw.githubusercontent.com/rse/soundfx/master/soundfx.d/beep2.mp3" },
+  { id: "beep-3", name: "Alert Tone 3", uri: "https://raw.githubusercontent.com/rse/soundfx/master/soundfx.d/beep3.mp3" },
+  { id: "beep-4", name: "Chime Tone 4", uri: "https://raw.githubusercontent.com/rse/soundfx/master/soundfx.d/chime1.mp3" },
+  { id: "beep-5", name: "Click Tone 5", uri: "https://raw.githubusercontent.com/rse/soundfx/master/soundfx.d/click1.mp3" },
+  { id: "beep-6", name: "Buzzer Tone 6", uri: "https://raw.githubusercontent.com/rse/soundfx/master/soundfx.d/beep6.mp3" },
+  { id: "beep-7", name: "Bell Tone 7", uri: "https://raw.githubusercontent.com/rse/soundfx/master/soundfx.d/chime2.mp3" },
+  { id: "beep-8", name: "Retro Tone 8", uri: "https://raw.githubusercontent.com/rse/soundfx/master/soundfx.d/alarm1.mp3" },
+  { id: "beep-9", name: "Pulse Tone 9", uri: "https://raw.githubusercontent.com/rse/soundfx/master/soundfx.d/alarm2.mp3" },
+];
 
 export function Add() {
   const {
@@ -52,9 +69,31 @@ export function Add() {
   const [mathQuestionCount, setMathQuestionCount] = useState<number>(
     editingAlarm ? editingAlarm.mathQuestionCount || 3 : 3
   );
+  const [puzzleBoxCount, setPuzzleBoxCount] = useState<number>(
+    editingAlarm ? editingAlarm.puzzleBoxCount || 3 : 3
+  );
 
   // Preview State
   const [previewType, setPreviewType] = useState<"math" | "puzzle" | null>(null);
+
+  // Sound Selection State
+  const [soundId, setSoundId] = useState(editingAlarm ? editingAlarm.soundId || "default" : "default");
+  const [soundUri, setSoundUri] = useState(editingAlarm ? editingAlarm.soundUri || "" : "");
+  const [soundName, setSoundName] = useState(editingAlarm ? editingAlarm.soundName || "Default Alarm" : "Default Alarm");
+  const [showSoundSelector, setShowSoundSelector] = useState(false);
+  const [previewSound, setPreviewSound] = useState<Audio.Sound | null>(null);
+  const [playingUri, setPlayingUri] = useState<string | null>(null);
+
+  const showSoundSelectorRef = useRef(showSoundSelector);
+  const previewSoundRef = useRef(previewSound);
+
+  useEffect(() => {
+    showSoundSelectorRef.current = showSoundSelector;
+  }, [showSoundSelector]);
+
+  useEffect(() => {
+    previewSoundRef.current = previewSound;
+  }, [previewSound]);
 
   const toggleDay = (dayIndex: number) => {
     const dayNumber = dayIndex + 1; // 1-indexed to match expo-notifications weekday
@@ -66,34 +105,73 @@ export function Add() {
   };
 
   const handleSave = async () => {
+    const id = editingId || Date.now().toString();
+    let finalSoundUri = soundUri;
+
+    if (soundId !== "default" && soundUri) {
+      try {
+        const fileExtension = soundUri.split(".").pop()?.split("?")[0] || "mp3";
+        const permanentUri = `${FileSystem.documentDirectory}custom_sound_${id}.${fileExtension}`;
+
+        // Clean up any old files
+        try {
+          const info = await FileSystem.getInfoAsync(permanentUri);
+          if (info.exists) {
+            await FileSystem.deleteAsync(permanentUri, { idempotent: true });
+          }
+        } catch (e) {}
+
+        if (soundUri.startsWith("http")) {
+          // Download default sound to local storage
+          await FileSystem.downloadAsync(soundUri, permanentUri);
+        } else if (soundUri !== permanentUri) {
+          // Copy custom sound picker file to local storage
+          await FileSystem.copyAsync({
+            from: soundUri,
+            to: permanentUri,
+          });
+        }
+        finalSoundUri = permanentUri;
+      } catch (err) {
+        console.warn("Failed to persist sound file", err);
+      }
+    } else if (soundId === "default") {
+      finalSoundUri = "";
+      // Clean up any old sound file
+      try {
+        const possibleExtensions = ["mp3", "wav", "m4a", "aac"];
+        for (const ext of possibleExtensions) {
+          const fileUri = `${FileSystem.documentDirectory}custom_sound_${id}.${ext}`;
+          const info = await FileSystem.getInfoAsync(fileUri);
+          if (info.exists) {
+            await FileSystem.deleteAsync(fileUri, { idempotent: true });
+          }
+        }
+      } catch (e) {}
+    }
+
+    const alarmData = {
+      id,
+      name: name.trim() || "Alarm",
+      hour,
+      minute,
+      ampm,
+      repeatDays,
+      task,
+      mathDifficulty,
+      mathQuestionCount,
+      puzzleBoxCount,
+      soundId,
+      soundUri: finalSoundUri,
+      soundName,
+      on: true,
+    };
+
     if (editingId) {
-      await update({
-        id: editingId,
-        name: name.trim() || "Alarm",
-        hour,
-        minute,
-        ampm,
-        repeatDays,
-        task,
-        mathDifficulty,
-        mathQuestionCount,
-        on: true,
-      });
+      await update(alarmData);
       setEditingId(null);
     } else {
-      const id = Date.now().toString();
-      await add({
-        id,
-        name: name.trim() || "Alarm",
-        hour,
-        minute,
-        ampm,
-        repeatDays,
-        task,
-        mathDifficulty,
-        mathQuestionCount,
-        on: true,
-      });
+      await add(alarmData);
     }
     nav("home");
   };
@@ -102,6 +180,175 @@ export function Add() {
     setEditingId(null);
     nav("home");
   };
+
+  const handleCloseSoundSelector = async () => {
+    const activeSound = previewSoundRef.current;
+    if (activeSound) {
+      try {
+        await activeSound.stopAsync();
+        await activeSound.unloadAsync();
+      } catch (e) {}
+      setPreviewSound(null);
+    }
+    setPlayingUri(null);
+    setShowSoundSelector(false);
+  };
+
+  const playPreview = async (uri: string) => {
+    try {
+      if (previewSoundRef.current) {
+        await previewSoundRef.current.stopAsync();
+        await previewSoundRef.current.unloadAsync();
+        setPreviewSound(null);
+        setPlayingUri(null);
+      }
+
+      if (playingUri === uri) {
+        return;
+      }
+
+      const source = uri ? { uri } : require("../../assets/alarm.mp3");
+      const { sound } = await Audio.Sound.createAsync(source, { shouldPlay: true });
+      setPreviewSound(sound);
+      setPlayingUri(uri);
+
+      sound.setOnPlaybackStatusUpdate((status) => {
+        if (status.isLoaded && status.didJustFinish) {
+          setPlayingUri(null);
+          setPreviewSound(null);
+        }
+      });
+    } catch (e) {
+      console.warn("Failed to play preview sound", e);
+    }
+  };
+
+  const handlePickCustomSound = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: "audio/*",
+        copyToCacheDirectory: true,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        setSoundId("custom");
+        setSoundUri(asset.uri);
+        setSoundName(asset.name || "Custom Sound");
+      }
+    } catch (e) {
+      console.warn("Failed to pick document", e);
+    }
+  };
+
+  useEffect(() => {
+    const backAction = () => {
+      if (showSoundSelectorRef.current) {
+        handleCloseSoundSelector();
+      } else {
+        handleCancel();
+      }
+      return true;
+    };
+
+    const backHandler = BackHandler.addEventListener(
+      "hardwareBackPress",
+      backAction
+    );
+
+    return () => {
+      backHandler.remove();
+      const activeSound = previewSoundRef.current;
+      if (activeSound) {
+        activeSound.stopAsync().catch(() => {});
+        activeSound.unloadAsync().catch(() => {});
+      }
+    };
+  }, []);
+
+  if (showSoundSelector) {
+    return (
+      <View style={styles.base}>
+        <View style={styles.soundHeaderRow}>
+          <Pressable onPress={handleCloseSoundSelector} style={styles.backButton}>
+            <Surface style={styles.backButtonBox}>
+              <Text style={styles.backButtonText}>←</Text>
+            </Surface>
+          </Pressable>
+          <Text style={styles.soundHeaderTitle}>Select Sound</Text>
+          <View style={{ width: 40 }} />
+        </View>
+
+        <ScrollView contentContainerStyle={styles.soundListContent} showsVerticalScrollIndicator={false}>
+          {/* Custom Sound Selection */}
+          <Pressable onPress={handlePickCustomSound} style={styles.customSoundPressable}>
+            <Recess style={styles.customSoundBox}>
+              <Text style={styles.customSoundTitle}>+ Choose Custom Sound</Text>
+              <Text style={styles.customSoundDesc}>Select an audio file from your device</Text>
+            </Recess>
+          </Pressable>
+
+          <Text style={styles.listSectionTitle}>Default Sounds</Text>
+
+          {DEFAULT_SOUNDS.map((item) => {
+            const isSelected = soundId === item.id;
+            const isPlaying = playingUri === item.uri;
+
+            return (
+              <Surface key={item.id} style={[styles.soundRowCard, isSelected && styles.soundRowCardActive]}>
+                <Pressable
+                  onPress={() => {
+                    setSoundId(item.id);
+                    setSoundUri(item.uri);
+                    setSoundName(item.name);
+                  }}
+                  style={styles.soundRowInfo}
+                >
+                  <View style={styles.radioOutline}>
+                    {isSelected && <View style={styles.radioDot} />}
+                  </View>
+                  <Text style={[styles.soundRowName, isSelected && styles.soundRowNameActive]}>
+                    {item.name}
+                  </Text>
+                </Pressable>
+
+                <Pressable onPress={() => playPreview(item.uri)} style={styles.previewPlayBtn}>
+                  <Surface style={styles.previewPlayBtnBox}>
+                    <Text style={styles.previewPlayBtnText}>{isPlaying ? "■" : "▶"}</Text>
+                  </Surface>
+                </Pressable>
+              </Surface>
+            );
+          })}
+
+          {/* Render selected custom sound in list if it's not one of the defaults */}
+          {soundId === "custom" && soundUri !== "" && (
+            <>
+              <Text style={styles.listSectionTitle}>Custom Sound</Text>
+              <Surface style={[styles.soundRowCard, styles.soundRowCardActive]}>
+                <View style={styles.soundRowInfo}>
+                  <View style={styles.radioOutline}>
+                    <View style={styles.radioDot} />
+                  </View>
+                  <Text style={[styles.soundRowName, styles.soundRowNameActive]}>
+                    {soundName}
+                  </Text>
+                </View>
+
+                <Pressable onPress={() => playPreview(soundUri)} style={styles.previewPlayBtn}>
+                  <Surface style={styles.previewPlayBtnBox}>
+                    <Text style={styles.previewPlayBtnText}>
+                      {playingUri === soundUri ? "■" : "▶"}
+                    </Text>
+                  </Surface>
+                </Pressable>
+              </Surface>
+            </>
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
 
   const remainingText = getRemainingTimeText(hour, minute, ampm, repeatDays);
 
@@ -149,6 +396,22 @@ export function Add() {
           <Recess style={styles.countdownBox}>
             <Text style={styles.countdownText}>{remainingText}</Text>
           </Recess>
+        </View>
+
+        {/* Alarm Sound Selection Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Alarm Sound</Text>
+          <Pressable onPress={() => setShowSoundSelector(true)}>
+            <Surface style={styles.soundCard}>
+              <View style={styles.soundCardLeft}>
+                <Text style={styles.soundLabel}>Selected Sound</Text>
+                <Text style={styles.soundNameText}>{soundName}</Text>
+              </View>
+              <Surface style={styles.soundSelectBtn}>
+                <Text style={styles.soundSelectBtnText}>Change</Text>
+              </Surface>
+            </Surface>
+          </Pressable>
         </View>
 
         {/* Repeat Section */}
@@ -312,6 +575,38 @@ export function Add() {
           </>
         )}
 
+        {/* Puzzle Box Count Section */}
+        {task === "puzzle" && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Puzzle Box Count</Text>
+            <View style={styles.stepperContainer}>
+              <Pressable
+                onPress={() => setPuzzleBoxCount((prev) => Math.max(2, prev - 1))}
+                style={styles.stepperBtn}
+              >
+                <Surface style={styles.stepperBtnBox}>
+                  <Text style={styles.stepperBtnText}>-</Text>
+                </Surface>
+              </Pressable>
+
+              <Recess style={styles.stepperValueBox}>
+                <Text style={styles.stepperValueText}>
+                  {puzzleBoxCount} {puzzleBoxCount === 1 ? "Box" : "Boxes"}
+                </Text>
+              </Recess>
+
+              <Pressable
+                onPress={() => setPuzzleBoxCount((prev) => Math.min(10, prev + 1))}
+                style={styles.stepperBtn}
+              >
+                <Surface style={styles.stepperBtnBox}>
+                  <Text style={styles.stepperBtnText}>+</Text>
+                </Surface>
+              </Pressable>
+            </View>
+          </View>
+        )}
+
         {/* Action Buttons */}
         <View style={styles.actionsRow}>
           <View style={styles.actionBtn}>
@@ -347,6 +642,7 @@ export function Add() {
             {previewType === "puzzle" && (
               <PuzzleChallenge
                 isPreview={true}
+                puzzleBoxCount={puzzleBoxCount}
                 onClosePreview={() => setPreviewType(null)}
                 onSuccess={() => {
                   alert("Preview Challenge Solved!");
@@ -579,5 +875,168 @@ const styles = StyleSheet.create({
     color: "#FFF",
     fontSize: 16,
     fontWeight: "bold",
+  },
+  soundCard: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: 16,
+    borderRadius: 16,
+  },
+  soundCardLeft: {
+    flex: 1,
+  },
+  soundLabel: {
+    color: "#888",
+    fontSize: 11,
+    fontWeight: "bold",
+    textTransform: "uppercase",
+    marginBottom: 4,
+  },
+  soundNameText: {
+    color: "#FFF",
+    fontSize: 16,
+    fontWeight: "bold",
+  },
+  soundSelectBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+  },
+  soundSelectBtnText: {
+    color: "#FF4D4D",
+    fontSize: 13,
+    fontWeight: "bold",
+  },
+  soundHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 24,
+    paddingTop: 50,
+    paddingBottom: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: "#1E2125",
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+  },
+  backButtonBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  backButtonText: {
+    color: "#FF4D4D",
+    fontSize: 20,
+    fontWeight: "bold",
+    lineHeight: 20,
+  },
+  soundHeaderTitle: {
+    color: "#FFF",
+    fontSize: 20,
+    fontWeight: "bold",
+    textAlign: "center",
+  },
+  soundListContent: {
+    paddingHorizontal: 24,
+    paddingTop: 20,
+    paddingBottom: 40,
+  },
+  customSoundPressable: {
+    marginBottom: 25,
+  },
+  customSoundBox: {
+    paddingVertical: 20,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#2E3239",
+    borderWidth: 1,
+    borderColor: "#3E434D",
+    borderStyle: "dashed",
+  },
+  customSoundTitle: {
+    color: "#FF4D4D",
+    fontSize: 16,
+    fontWeight: "bold",
+    marginBottom: 4,
+  },
+  customSoundDesc: {
+    color: "#888",
+    fontSize: 12,
+    textAlign: "center",
+  },
+  listSectionTitle: {
+    color: "#888",
+    fontSize: 12,
+    fontWeight: "bold",
+    textTransform: "uppercase",
+    letterSpacing: 1.5,
+    marginBottom: 12,
+    marginTop: 10,
+  },
+  soundRowCard: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: 16,
+    borderRadius: 16,
+    marginBottom: 12,
+  },
+  soundRowCardActive: {
+    borderColor: "#FF4D4D",
+    borderWidth: 0.5,
+  },
+  soundRowInfo: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    height: "100%",
+  },
+  radioOutline: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: "#555",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 15,
+  },
+  radioDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: "#FF4D4D",
+  },
+  soundRowName: {
+    color: "#888",
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  soundRowNameActive: {
+    color: "#FFF",
+    fontWeight: "bold",
+  },
+  previewPlayBtn: {
+    marginLeft: 15,
+  },
+  previewPlayBtnBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  previewPlayBtnText: {
+    color: "#FF4D4D",
+    fontSize: 14,
+    fontWeight: "bold",
+    textAlign: "center",
   },
 });

@@ -1,9 +1,10 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { View, Text, ScrollView, StyleSheet, Pressable } from "react-native";
 import { store } from "../store";
 import { Clock } from "../components/Clock";
 import { Surface } from "../components/Surface";
 import { Toggle } from "../components/Toggle";
+import { getNextAlarmDate } from "../utils/notifications";
 
 export function Home() {
   const {
@@ -13,6 +14,18 @@ export function Home() {
     delete: deleteAlarm,
     setEditingId,
   } = store() as any;
+
+  const sortedAlarms = useMemo(() => {
+    const now = new Date();
+    return [...alarms].sort((a: any, b: any) => {
+      if (a.on !== b.on) {
+        return a.on ? -1 : 1;
+      }
+      const timeA = getNextAlarmDate(a, now).getTime();
+      const timeB = getNextAlarmDate(b, now).getTime();
+      return timeA - timeB;
+    });
+  }, [alarms]);
 
   const handleEdit = (id: string) => {
     setEditingId(id);
@@ -111,13 +124,13 @@ export function Home() {
 
       {/* Alarms List */}
       <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
-        {alarms.length === 0 ? (
+        {sortedAlarms.length === 0 ? (
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyText}>No Alarms Configured</Text>
             <Text style={styles.emptySubtext}>Tap + to create a new alarm</Text>
           </View>
         ) : (
-          alarms.map((item: any) => (
+          sortedAlarms.map((item: any) => (
             <Surface key={item.id} style={styles.card}>
               <Pressable
                 onPress={() => handleEdit(item.id)}

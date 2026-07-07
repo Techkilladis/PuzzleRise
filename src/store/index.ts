@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { scheduleAlarm, cancelAlarm } from "../utils/notifications";
+import * as FileSystem from "expo-file-system/legacy";
 
 export const store = create(
   persist(
@@ -60,13 +61,36 @@ export const store = create(
         const alarm = alarms.find((a: any) => a.id === id);
         if (alarm) {
           await cancelAlarm(alarm);
+          if (alarm.soundUri && alarm.soundUri.startsWith(FileSystem.documentDirectory)) {
+            try {
+              await FileSystem.deleteAsync(alarm.soundUri, { idempotent: true });
+            } catch (e) {
+              console.warn("Failed to delete alarm sound file", e);
+            }
+          }
         }
         set((state: any) => ({
           alarms: state.alarms.filter((a: any) => a.id !== id),
         }));
       },
       trigger: (id: string) => set({ active: id, screen: "ring" }),
-      dismiss: () => set({ active: null, screen: "home" }),
+      dismiss: async () => {
+        const activeId = get().active;
+        const alarms = get().alarms;
+        const alarm = alarms.find((a: any) => a.id === activeId);
+        if (alarm && (!alarm.repeatDays || alarm.repeatDays.length === 0)) {
+          await cancelAlarm(alarm);
+          set((state: any) => ({
+            active: null,
+            screen: "home",
+            alarms: state.alarms.map((a: any) =>
+              a.id === activeId ? { ...a, on: false, notificationIds: [] } : a
+            ),
+          }));
+        } else {
+          set({ active: null, screen: "home" });
+        }
+      },
     }),
     {
       name: "alarm-storage",
