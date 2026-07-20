@@ -68,16 +68,14 @@ export function MathChallenge({
     generateQuestion();
   }, [mathDifficulty, currentQuestionIndex]);
 
-  // Inactivity timer effect
   useEffect(() => {
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
-          // Time out! Reset progress to 0 and generate a new question
           setCurrentQuestionIndex(0);
           modify("");
           generateQuestion();
-          return 60; // reset back to 1 minute
+          return 60;
         }
         return prev - 1;
       });
@@ -148,9 +146,6 @@ export function MathChallenge({
             </Text>
           </View>
         </View>
-        <Recess style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
-        </Recess>
       </View>
 
       {/* Equation Display Card */}

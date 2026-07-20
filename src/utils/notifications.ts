@@ -1,4 +1,4 @@
-import * as N from "expo-notifications";
+import RNAlarmModule from "react-native-alarmageddon";
 
 export async function scheduleAlarm(alarm: {
   id: string;
@@ -6,91 +6,51 @@ export async function scheduleAlarm(alarm: {
   hour: number;
   minute: number;
   ampm: "AM" | "PM";
-  repeatDays: number[];
-  soundUri?: string;
-  soundName?: string;
+  repeatDays?: number[];
 }) {
-  const { id, name, hour, minute, ampm, repeatDays } = alarm;
+  const { id, name, hour, minute, ampm } = alarm;
+  const list: string[] = [];
+  const text = `${hour}:${minute.toString().padStart(2, "0")} ${ampm}`;
 
-  // Convert 12-hour to 24-hour
-  let hour24 = hour;
-  if (ampm === "PM" && hour < 12) hour24 += 12;
-  if (ampm === "AM" && hour === 12) hour24 = 0;
+  const next = getNextAlarmDate(alarm, new Date());
+  
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  const localISO = `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}T${pad(next.getHours())}:${pad(next.getMinutes())}:${pad(next.getSeconds())}`;
+  
+  await RNAlarmModule.scheduleAlarm({
+    id,
+    datetimeISO: localISO,
+    title: name || "Alarm",
+    body: `Time to wake up! (${text})`,
+    snoozeEnabled: true,
+    snoozeInterval: 10,
+  });
 
-  const timeString = `${hour}:${minute.toString().padStart(2, "0")} ${ampm}`;
-  const notificationIds: string[] = [];
-
-  if (!repeatDays || repeatDays.length === 0) {
-    // One-time alarm
-    const now = new Date();
-    const triggerDate = new Date();
-    triggerDate.setHours(hour24);
-    triggerDate.setMinutes(minute);
-    triggerDate.setSeconds(0);
-    triggerDate.setMilliseconds(0);
-
-    if (triggerDate.getTime() <= now.getTime()) {
-      // If the time has already passed today, schedule for tomorrow
-      triggerDate.setDate(triggerDate.getDate() + 1);
-    }
-
-    try {
-      const noteId = await N.scheduleNotificationAsync({
-        content: {
-          title: name || "Alarm",
-          body: `Time to wake up! (${timeString})`,
-          data: { alarmId: id },
-          sound: true,
-        },
-        trigger: {
-          type: N.SchedulableTriggerInputTypes.DATE,
-          date: triggerDate,
-          channelId: "alarm-channel-v2",
-        } as any,
-      });
-      notificationIds.push(noteId);
-    } catch (e) {
-      console.warn("Failed to schedule one-time notification", e);
-    }
-  } else {
-    // Repeating alarm - schedule weekly notifications for each day
-    for (const day of repeatDays) {
-      try {
-        const noteId = await N.scheduleNotificationAsync({
-          content: {
-            title: name || "Alarm",
-            body: `Time to wake up! (${timeString})`,
-            data: { alarmId: id },
-            sound: true,
-          },
-          trigger: {
-            type: N.SchedulableTriggerInputTypes.WEEKLY,
-            weekday: day, // 1 = Sunday, 2 = Monday, ..., 7 = Saturday
-            hour: hour24,
-            minute: minute,
-            repeats: true,
-            channelId: "alarm-channel-v2",
-          } as any,
-        });
-        notificationIds.push(noteId);
-      } catch (e) {
-        console.warn(`Failed to schedule repeating notification for day ${day}`, e);
-      }
-    }
-  }
-
-  return notificationIds;
+  list.push(id);
+  return list;
 }
 
-export async function cancelAlarm(alarm: { notificationIds?: string[] }) {
-  if (alarm.notificationIds && alarm.notificationIds.length > 0) {
-    for (const noteId of alarm.notificationIds) {
-      try {
-        await N.cancelScheduledNotificationAsync(noteId);
-      } catch (e) {
-        console.warn(`Failed to cancel notification ${noteId}`, e);
-      }
+export async function cancelAlarm(alarm: { id?: string; notificationIds?: string[] }) {
+  if (alarm.id) {
+    await RNAlarmModule.cancelAlarm(alarm.id);
+  }
+  if (alarm.notificationIds) {
+    for (const note of alarm.notificationIds) {
+      await RNAlarmModule.cancelAlarm(note);
     }
+  }
+}
+
+export async function scheduleSnooze(alarm: { id: string; name: string }, minutes: number) {
+  // react-native-alarmageddon has built-in snooze, but if triggered manually:
+  await RNAlarmModule.snoozeCurrentAlarm(alarm.id, minutes);
+  return alarm.id;
+}
+
+export async function cancelSnooze(alarm: { id?: string; note?: string }) {
+  // If the alarm is snoozed via RNAlarmModule, we can cancel it by cancelling the original ID.
+  if (alarm.id) {
+    await RNAlarmModule.cancelAlarm(alarm.id);
   }
 }
 
@@ -105,45 +65,42 @@ export function getNextAlarmDate(
 ): Date {
   const { hour, minute, ampm, repeatDays } = alarm;
 
-  // Convert 12-hour to 24-hour
-  let hour24 = hour;
-  if (ampm === "PM" && hour < 12) hour24 += 12;
-  if (ampm === "AM" && hour === 12) hour24 = 0;
+  let val = hour;
+  if (ampm === "PM" && hour < 12) val += 12;
+  if (ampm === "AM" && hour === 12) val = 0;
 
   const target = new Date(now);
-  target.setHours(hour24);
+  target.setHours(val);
   target.setMinutes(minute);
   target.setSeconds(0);
   target.setMilliseconds(0);
 
   if (repeatDays && repeatDays.length > 0) {
-    const currentDayOfWeek = now.getDay() + 1; // 1=Sun, 2=Mon, ..., 7=Sat
-    let minDiffMs = Infinity;
-    let finalTarget = new Date(target);
+    const w = now.getDay() + 1;
+    let min = Infinity;
+    let best = new Date(target);
 
     for (const day of repeatDays) {
-      let dayDiff = day - currentDayOfWeek;
-      if (dayDiff < 0) {
-        dayDiff += 7;
+      let diff = day - w;
+      if (diff < 0) {
+        diff += 7;
       }
 
-      const potentialTarget = new Date(target);
-      potentialTarget.setDate(target.getDate() + dayDiff);
+      const potential = new Date(target);
+      potential.setDate(target.getDate() + diff);
 
-      // If it's today but the time has passed, schedule for next week
-      if (dayDiff === 0 && potentialTarget.getTime() <= now.getTime()) {
-        potentialTarget.setDate(potentialTarget.getDate() + 7);
+      if (diff === 0 && potential.getTime() <= now.getTime()) {
+        potential.setDate(potential.getDate() + 7);
       }
 
-      const diff = potentialTarget.getTime() - now.getTime();
-      if (diff < minDiffMs) {
-        minDiffMs = diff;
-        finalTarget = potentialTarget;
+      const offset = potential.getTime() - now.getTime();
+      if (offset < min) {
+        min = offset;
+        best = potential;
       }
     }
-    return finalTarget;
+    return best;
   } else {
-    // One-time alarm
     if (target.getTime() <= now.getTime()) {
       target.setDate(target.getDate() + 1);
     }
@@ -158,15 +115,15 @@ export function getRemainingTimeText(
   repeatDays: number[]
 ): string {
   const now = new Date();
-  const nextTarget = getNextAlarmDate({ hour, minute, ampm, repeatDays }, now);
-  const diff = nextTarget.getTime() - now.getTime();
+  const next = getNextAlarmDate({ hour, minute, ampm, repeatDays }, now);
+  const diff = next.getTime() - now.getTime();
   return formatRemainingMs(diff);
 }
 
 function formatRemainingMs(ms: number): string {
-  const totalMinutes = Math.floor(ms / (1000 * 60));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
+  const total = Math.floor(ms / (1000 * 60));
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
 
   if (hours === 0) {
     return `Rings in ${minutes}m`;

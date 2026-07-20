@@ -8,6 +8,7 @@ import {
   ScrollView,
   Modal,
   BackHandler,
+  Image,
 } from "react-native";
 import { store } from "../store";
 import { ClockPicker } from "../components/ClockPicker";
@@ -16,15 +17,17 @@ import { Surface } from "../components/Surface";
 import { Button } from "../components/Button";
 import { MathChallenge } from "../components/Math";
 import { Puzzle as PuzzleChallenge } from "../components/Puzzle";
-import { getRemainingTimeText } from "../utils/notifications";
+import { Jigsaw } from "../components/Jigsaw";
+import { Barcode } from "../components/Barcode";
+import { getRemainingTimeText as countdown } from "../utils/notifications";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import * as DocumentPicker from "expo-document-picker";
 import { Audio } from "expo-av";
 import * as FileSystem from "expo-file-system/legacy";
 
-const DAYS_SHORT = ["S", "M", "T", "W", "T", "F", "S"];
+const list = ["S", "M", "T", "W", "T", "F", "S"];
 
-const DEFAULT_SOUNDS = [
+const preset = [
   { id: "default", name: "Default Alarm", uri: "" },
   { id: "beep-1", name: "Classic Beep 1", uri: "https://raw.githubusercontent.com/rse/soundfx/master/soundfx.d/beep1.mp3" },
   { id: "beep-2", name: "Electronic Beep 2", uri: "https://raw.githubusercontent.com/rse/soundfx/master/soundfx.d/beep2.mp3" },
@@ -43,234 +46,246 @@ export function Add() {
     add,
     update,
     editingId,
-    setEditingId,
+    setEditingId: edit,
     alarms,
   } = store() as any;
 
-  const editingAlarm = alarms.find((a: any) => a.id === editingId);
+  const item = alarms.find((a: any) => a.id === editingId);
 
-  // Form State
-  const [name, setName] = useState(editingAlarm ? editingAlarm.name : "Alarm");
-  const [hour, setHour] = useState(editingAlarm ? editingAlarm.hour : 7);
-  const [minute, setMinute] = useState(editingAlarm ? editingAlarm.minute : 30);
-  const [ampm, setAmpm] = useState<"AM" | "PM">(
-    editingAlarm ? editingAlarm.ampm : "AM"
-  );
-  const [pickerMode, setPickerMode] = useState<"hours" | "minutes">("hours");
-  const [repeatDays, setRepeatDays] = useState<number[]>(
-    editingAlarm ? editingAlarm.repeatDays : []
-  );
-  const [task, setTask] = useState<"math" | "puzzle">(
-    editingAlarm ? editingAlarm.task : "math"
-  );
-  const [mathDifficulty, setMathDifficulty] = useState<
-    "very_easy" | "easy" | "normal" | "hard" | "very_hard"
-  >(editingAlarm ? editingAlarm.mathDifficulty || "normal" : "normal");
-  const [mathQuestionCount, setMathQuestionCount] = useState<number>(
-    editingAlarm ? editingAlarm.mathQuestionCount || 3 : 3
-  );
-  const [puzzleBoxCount, setPuzzleBoxCount] = useState<number>(
-    editingAlarm ? editingAlarm.puzzleBoxCount || 3 : 3
-  );
+  const [name, rename] = useState(item ? item.name : "Alarm");
+  const [hour, hours] = useState(item ? item.hour : 7);
+  const [minute, minutes] = useState(item ? item.minute : 30);
+  const [ampm, period] = useState<"AM" | "PM">(item ? item.ampm : "AM");
+  const [mode, picker] = useState<"hours" | "minutes">("hours");
+  const [days, loop] = useState<number[]>(item ? item.repeatDays : []);
+  const [task, select] = useState<"math" | "puzzle" | "jigsaw" | "barcode">(item ? item.task : "math");
+  const [code, save] = useState(item ? item.code || "" : "");
+  const [type, format] = useState(item ? item.type || "" : "");
+  const [difficulty, level] = useState<"very_easy" | "easy" | "normal" | "hard" | "very_hard">(item ? item.mathDifficulty || "normal" : "normal");
+  const [questions, total] = useState<number>(item ? item.mathQuestionCount || 3 : 3);
+  const [size, boxes] = useState<number>(item ? item.puzzleBoxCount || 3 : 3);
+  const [picture, paint] = useState<string>(item ? item.picture || "default_1" : "default_1");
+  const [pieces, count] = useState<number>(item ? item.pieces || 9 : 9);
+  const [option, choose] = useState<"5" | "10" | "15" | "20" | "25" | "custom">(item ? item.option || "10" : "10");
+  const [custom, adjust] = useState<number>(item ? item.custom || 10 : 10);
+  const [max, limit] = useState<number>(item ? (item.max !== undefined ? item.max : 0) : 0);
+  const [preview, show] = useState<"math" | "puzzle" | "jigsaw" | "barcode" | "register" | null>(null);
+  const [open, toggle] = useState(false);
 
-  // Preview State
-  const [previewType, setPreviewType] = useState<"math" | "puzzle" | null>(null);
+  const [sound, tone] = useState(item ? item.soundId || "default" : "default");
+  const [uri, link] = useState(item ? item.soundUri || "" : "");
+  const [title, note] = useState(item ? item.soundName || "Default Alarm" : "Default Alarm");
+  const [menu, panel] = useState(false);
+  const [player, audio] = useState<Audio.Sound | null>(null);
+  const [stream, play] = useState<string | null>(null);
 
-  // Sound Selection State
-  const [soundId, setSoundId] = useState(editingAlarm ? editingAlarm.soundId || "default" : "default");
-  const [soundUri, setSoundUri] = useState(editingAlarm ? editingAlarm.soundUri || "" : "");
-  const [soundName, setSoundName] = useState(editingAlarm ? editingAlarm.soundName || "Default Alarm" : "Default Alarm");
-  const [showSoundSelector, setShowSoundSelector] = useState(false);
-  const [previewSound, setPreviewSound] = useState<Audio.Sound | null>(null);
-  const [playingUri, setPlayingUri] = useState<string | null>(null);
-
-  const showSoundSelectorRef = useRef(showSoundSelector);
-  const previewSoundRef = useRef(previewSound);
+  const menuRef = useRef(menu);
+  const playerRef = useRef(player);
 
   useEffect(() => {
-    showSoundSelectorRef.current = showSoundSelector;
-  }, [showSoundSelector]);
+    menuRef.current = menu;
+  }, [menu]);
 
   useEffect(() => {
-    previewSoundRef.current = previewSound;
-  }, [previewSound]);
+    playerRef.current = player;
+  }, [player]);
 
-  const toggleDay = (dayIndex: number) => {
-    const dayNumber = dayIndex + 1; // 1-indexed to match expo-notifications weekday
-    setRepeatDays((prev) =>
-      prev.includes(dayNumber)
-        ? prev.filter((d) => d !== dayNumber)
-        : [...prev, dayNumber].sort()
+  const cycle = (idx: number) => {
+    const num = idx + 1;
+    loop((prev) =>
+      prev.includes(num)
+        ? prev.filter((d) => d !== num)
+        : [...prev, num].sort()
     );
   };
 
-  const handleSave = async () => {
+  const submit = async () => {
+    if (task === "barcode" && !code) {
+      alert("Please scan a barcode or QR code first!");
+      return;
+    }
     const id = editingId || Date.now().toString();
-    let finalSoundUri = soundUri;
-
-    if (soundId !== "default" && soundUri) {
-      try {
-        const fileExtension = soundUri.split(".").pop()?.split("?")[0] || "mp3";
-        const permanentUri = `${FileSystem.documentDirectory}custom_sound_${id}.${fileExtension}`;
-
-        // Clean up any old files
-        try {
-          const info = await FileSystem.getInfoAsync(permanentUri);
-          if (info.exists) {
-            await FileSystem.deleteAsync(permanentUri, { idempotent: true });
-          }
-        } catch (e) {}
-
-        if (soundUri.startsWith("http")) {
-          // Download default sound to local storage
-          await FileSystem.downloadAsync(soundUri, permanentUri);
-        } else if (soundUri !== permanentUri) {
-          // Copy custom sound picker file to local storage
-          await FileSystem.copyAsync({
-            from: soundUri,
-            to: permanentUri,
-          });
-        }
-        finalSoundUri = permanentUri;
-      } catch (err) {
-        console.warn("Failed to persist sound file", err);
+    let path = uri;
+    if (sound !== "default" && uri) {
+      const ext = uri.split(".").pop()?.split("?")[0] || "mp3";
+      const dest = `${FileSystem.documentDirectory}custom_sound_${id}.${ext}`;
+      const info = await FileSystem.getInfoAsync(dest);
+      if (info.exists) {
+        await FileSystem.deleteAsync(dest, { idempotent: true });
       }
-    } else if (soundId === "default") {
-      finalSoundUri = "";
-      // Clean up any old sound file
-      try {
-        const possibleExtensions = ["mp3", "wav", "m4a", "aac"];
-        for (const ext of possibleExtensions) {
-          const fileUri = `${FileSystem.documentDirectory}custom_sound_${id}.${ext}`;
-          const info = await FileSystem.getInfoAsync(fileUri);
-          if (info.exists) {
-            await FileSystem.deleteAsync(fileUri, { idempotent: true });
-          }
+      if (uri.startsWith("http")) {
+        await FileSystem.downloadAsync(uri, dest);
+      } else if (uri !== dest) {
+        await FileSystem.copyAsync({
+          from: uri,
+          to: dest,
+        });
+      }
+      path = dest;
+    } else if (sound === "default") {
+      path = "";
+      const exts = ["mp3", "wav", "m4a", "aac"];
+      for (const ext of exts) {
+        const dest = `${FileSystem.documentDirectory}custom_sound_${id}.${ext}`;
+        const info = await FileSystem.getInfoAsync(dest);
+        if (info.exists) {
+          await FileSystem.deleteAsync(dest, { idempotent: true });
         }
-      } catch (e) {}
+      }
     }
 
-    const alarmData = {
+    let pic = picture;
+    if (picture && !picture.startsWith("default_")) {
+      const ext = picture.split(".").pop()?.split("?")[0] || "png";
+      const dest = `${FileSystem.documentDirectory}jigsaw_${id}.${ext}`;
+      const info = await FileSystem.getInfoAsync(dest);
+      if (info.exists) {
+        await FileSystem.deleteAsync(dest, { idempotent: true });
+      }
+      if (picture.startsWith("http")) {
+        await FileSystem.downloadAsync(picture, dest);
+      } else if (picture !== dest) {
+        await FileSystem.copyAsync({
+          from: picture,
+          to: dest,
+        });
+      }
+      pic = dest;
+    } else if (picture && picture.startsWith("default_") && item && item.picture && !item.picture.startsWith("default_")) {
+      await FileSystem.deleteAsync(item.picture, { idempotent: true });
+    }
+
+    const snoozeMinutes = option === "custom" ? custom : parseInt(option);
+    const alarm = {
       id,
       name: name.trim() || "Alarm",
       hour,
       minute,
       ampm,
-      repeatDays,
+      repeatDays: days,
       task,
-      mathDifficulty,
-      mathQuestionCount,
-      puzzleBoxCount,
-      soundId,
-      soundUri: finalSoundUri,
-      soundName,
+      mathDifficulty: difficulty,
+      mathQuestionCount: questions,
+      puzzleBoxCount: size,
+      picture: pic,
+      pieces,
+      soundId: sound,
+      soundUri: path,
+      soundName: title,
       on: true,
+      option,
+      snoozeTime: snoozeMinutes,
+      custom,
+      max,
+      code,
+      type,
     };
 
     if (editingId) {
-      await update(alarmData);
-      setEditingId(null);
+      await update(alarm);
+      edit(null);
     } else {
-      await add(alarmData);
+      await add(alarm);
     }
     nav("home");
   };
 
-  const handleCancel = () => {
-    setEditingId(null);
+  const cancel = () => {
+    edit(null);
     nav("home");
   };
 
-  const handleCloseSoundSelector = async () => {
-    const activeSound = previewSoundRef.current;
-    if (activeSound) {
-      try {
-        await activeSound.stopAsync();
-        await activeSound.unloadAsync();
-      } catch (e) {}
-      setPreviewSound(null);
+  const exit = async () => {
+    const activeAudio = playerRef.current;
+    if (activeAudio) {
+      activeAudio.stopAsync().catch(() => {});
+      activeAudio.unloadAsync().catch(() => {});
+      audio(null);
     }
-    setPlayingUri(null);
-    setShowSoundSelector(false);
+    play(null);
+    panel(false);
   };
 
-  const playPreview = async (uri: string) => {
-    try {
-      if (previewSoundRef.current) {
-        await previewSoundRef.current.stopAsync();
-        await previewSoundRef.current.unloadAsync();
-        setPreviewSound(null);
-        setPlayingUri(null);
+  const listen = async (linkUri: string) => {
+    if (playerRef.current) {
+      playerRef.current.stopAsync().catch(() => {});
+      playerRef.current.unloadAsync().catch(() => {});
+      audio(null);
+      play(null);
+    }
+
+    if (stream === linkUri) {
+      return;
+    }
+
+    const source = linkUri ? { uri: linkUri } : require("../../assets/alarm.mp3");
+    const res = await Audio.Sound.createAsync(source, { shouldPlay: true });
+    audio(res.sound);
+    play(linkUri);
+
+    res.sound.setOnPlaybackStatusUpdate((status) => {
+      if (status.isLoaded && status.didJustFinish) {
+        play(null);
+        audio(null);
       }
+    });
+  };
 
-      if (playingUri === uri) {
-        return;
-      }
+  const pick = async () => {
+    const res = await DocumentPicker.getDocumentAsync({
+      type: "audio/*",
+      copyToCacheDirectory: true,
+    });
 
-      const source = uri ? { uri } : require("../../assets/alarm.mp3");
-      const { sound } = await Audio.Sound.createAsync(source, { shouldPlay: true });
-      setPreviewSound(sound);
-      setPlayingUri(uri);
-
-      sound.setOnPlaybackStatusUpdate((status) => {
-        if (status.isLoaded && status.didJustFinish) {
-          setPlayingUri(null);
-          setPreviewSound(null);
-        }
-      });
-    } catch (e) {
-      console.warn("Failed to play preview sound", e);
+    if (!res.canceled && res.assets && res.assets.length > 0) {
+      const asset = res.assets[0];
+      tone("custom");
+      link(asset.uri);
+      note(asset.name || "Custom Sound");
     }
   };
 
-  const handlePickCustomSound = async () => {
-    try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: "audio/*",
-        copyToCacheDirectory: true,
-      });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const asset = result.assets[0];
-        setSoundId("custom");
-        setSoundUri(asset.uri);
-        setSoundName(asset.name || "Custom Sound");
-      }
-    } catch (e) {
-      console.warn("Failed to pick document", e);
+  const upload = async () => {
+    const res = await DocumentPicker.getDocumentAsync({
+      type: "image/*",
+      copyToCacheDirectory: true,
+    });
+    if (!res.canceled && res.assets && res.assets.length > 0) {
+      const asset = res.assets[0];
+      paint(asset.uri);
     }
   };
 
   useEffect(() => {
-    const backAction = () => {
-      if (showSoundSelectorRef.current) {
-        handleCloseSoundSelector();
+    const handler = () => {
+      if (menuRef.current) {
+        exit();
       } else {
-        handleCancel();
+        cancel();
       }
       return true;
     };
 
-    const backHandler = BackHandler.addEventListener(
+    const back = BackHandler.addEventListener(
       "hardwareBackPress",
-      backAction
+      handler
     );
 
     return () => {
-      backHandler.remove();
-      const activeSound = previewSoundRef.current;
-      if (activeSound) {
-        activeSound.stopAsync().catch(() => {});
-        activeSound.unloadAsync().catch(() => {});
+      back.remove();
+      const soundNode = playerRef.current;
+      if (soundNode) {
+        soundNode.stopAsync().catch(() => {});
+        soundNode.unloadAsync().catch(() => {});
       }
     };
   }, []);
 
-  if (showSoundSelector) {
+  if (menu) {
     return (
       <View style={styles.base}>
         <View style={styles.soundHeaderRow}>
-          <Pressable onPress={handleCloseSoundSelector} style={styles.backButton}>
+          <Pressable onPress={exit} style={styles.backButton}>
             <Surface style={styles.backButtonBox}>
               <Text style={styles.backButtonText}>←</Text>
             </Surface>
@@ -280,8 +295,7 @@ export function Add() {
         </View>
 
         <ScrollView contentContainerStyle={styles.soundListContent} showsVerticalScrollIndicator={false}>
-          {/* Custom Sound Selection */}
-          <Pressable onPress={handlePickCustomSound} style={styles.customSoundPressable}>
+          <Pressable onPress={pick} style={styles.customSoundPressable}>
             <Recess style={styles.customSoundBox}>
               <Text style={styles.customSoundTitle}>+ Choose Custom Sound</Text>
               <Text style={styles.customSoundDesc}>Select an audio file from your device</Text>
@@ -290,29 +304,29 @@ export function Add() {
 
           <Text style={styles.listSectionTitle}>Default Sounds</Text>
 
-          {DEFAULT_SOUNDS.map((item) => {
-            const isSelected = soundId === item.id;
-            const isPlaying = playingUri === item.uri;
+          {preset.map((opt) => {
+            const activeSel = sound === opt.id;
+            const isPlaying = stream === opt.uri;
 
             return (
-              <Surface key={item.id} style={[styles.soundRowCard, isSelected && styles.soundRowCardActive]}>
+              <Surface key={opt.id} style={[styles.soundRowCard, activeSel && styles.soundRowCardActive]}>
                 <Pressable
                   onPress={() => {
-                    setSoundId(item.id);
-                    setSoundUri(item.uri);
-                    setSoundName(item.name);
+                    tone(opt.id);
+                    link(opt.uri);
+                    note(opt.name);
                   }}
                   style={styles.soundRowInfo}
                 >
                   <View style={styles.radioOutline}>
-                    {isSelected && <View style={styles.radioDot} />}
+                    {activeSel && <View style={styles.radioDot} />}
                   </View>
-                  <Text style={[styles.soundRowName, isSelected && styles.soundRowNameActive]}>
-                    {item.name}
+                  <Text style={[styles.soundRowName, activeSel && styles.soundRowNameActive]}>
+                    {opt.name}
                   </Text>
                 </Pressable>
 
-                <Pressable onPress={() => playPreview(item.uri)} style={styles.previewPlayBtn}>
+                <Pressable onPress={() => listen(opt.uri)} style={styles.previewPlayBtn}>
                   <Surface style={styles.previewPlayBtnBox}>
                     <Text style={styles.previewPlayBtnText}>{isPlaying ? "■" : "▶"}</Text>
                   </Surface>
@@ -321,8 +335,7 @@ export function Add() {
             );
           })}
 
-          {/* Render selected custom sound in list if it's not one of the defaults */}
-          {soundId === "custom" && soundUri !== "" && (
+          {sound === "custom" && uri !== "" && (
             <>
               <Text style={styles.listSectionTitle}>Custom Sound</Text>
               <Surface style={[styles.soundRowCard, styles.soundRowCardActive]}>
@@ -331,14 +344,14 @@ export function Add() {
                     <View style={styles.radioDot} />
                   </View>
                   <Text style={[styles.soundRowName, styles.soundRowNameActive]}>
-                    {soundName}
+                    {title}
                   </Text>
                 </View>
 
-                <Pressable onPress={() => playPreview(soundUri)} style={styles.previewPlayBtn}>
+                <Pressable onPress={() => listen(uri)} style={styles.previewPlayBtn}>
                   <Surface style={styles.previewPlayBtnBox}>
                     <Text style={styles.previewPlayBtnText}>
-                      {playingUri === soundUri ? "■" : "▶"}
+                      {stream === uri ? "■" : "▶"}
                     </Text>
                   </Surface>
                 </Pressable>
@@ -350,7 +363,7 @@ export function Add() {
     );
   }
 
-  const remainingText = getRemainingTimeText(hour, minute, ampm, repeatDays);
+  const remaining = countdown(hour, minute, ampm, days);
 
   return (
     <View style={styles.base}>
@@ -362,14 +375,13 @@ export function Add() {
           {editingId ? "Edit Alarm" : "New Alarm"}
         </Text>
 
-        {/* Alarm Name Input Section */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Name</Text>
           <Recess style={styles.inputContainer}>
             <TextInput
               style={styles.input}
               value={name}
-              onChangeText={setName}
+              onChangeText={rename}
               placeholder="Alarm Name"
               placeholderTextColor="#666"
               maxLength={20}
@@ -377,35 +389,32 @@ export function Add() {
           </Recess>
         </View>
 
-        {/* Clock Picker Section */}
         <ClockPicker
           hour={hour}
           minute={minute}
           ampm={ampm}
-          mode={pickerMode}
-          setMode={setPickerMode}
-          onChange={(h, m, ap) => {
-            setHour(h);
-            setMinute(m);
-            setAmpm(ap);
+          mode={mode}
+          set={picker}
+          change={(h, m, ap) => {
+            hours(h);
+            minutes(m);
+            period(ap);
           }}
         />
 
-        {/* Remaining Time Readout Banner */}
         <View style={styles.countdownContainer}>
           <Recess style={styles.countdownBox}>
-            <Text style={styles.countdownText}>{remainingText}</Text>
+            <Text style={styles.countdownText}>{remaining}</Text>
           </Recess>
         </View>
 
-        {/* Alarm Sound Selection Section */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Alarm Sound</Text>
-          <Pressable onPress={() => setShowSoundSelector(true)}>
+          <Pressable onPress={() => panel(true)}>
             <Surface style={styles.soundCard}>
               <View style={styles.soundCardLeft}>
                 <Text style={styles.soundLabel}>Selected Sound</Text>
-                <Text style={styles.soundNameText}>{soundName}</Text>
+                <Text style={styles.soundNameText}>{title}</Text>
               </View>
               <Surface style={styles.soundSelectBtn}>
                 <Text style={styles.soundSelectBtnText}>Change</Text>
@@ -414,20 +423,19 @@ export function Add() {
           </Pressable>
         </View>
 
-        {/* Repeat Section */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Repeat On</Text>
           <View style={styles.repeatRow}>
-            {DAYS_SHORT.map((dayLabel, index) => {
-              const dayNumber = index + 1;
-              const isSelected = repeatDays.includes(dayNumber);
+            {list.map((dayLabel, index) => {
+              const num = index + 1;
+              const activeSel = days.includes(num);
               return (
                 <Pressable
                   key={index}
-                  onPress={() => toggleDay(index)}
+                  onPress={() => cycle(index)}
                   style={styles.dayPressable}
                 >
-                  {isSelected ? (
+                  {activeSel ? (
                     <Recess style={styles.dayCircleActive}>
                       <Text style={styles.dayTextActive}>{dayLabel}</Text>
                     </Recess>
@@ -442,14 +450,12 @@ export function Add() {
           </View>
         </View>
 
-        {/* Challenge Selection Cards */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Wake Up Challenge</Text>
           <View style={styles.cardsRow}>
-            {/* Math Card */}
             <Pressable
-              onPress={() => setTask("math")}
-              style={[styles.cardWrapper, { marginRight: 15 }]}
+              onPress={() => select("math")}
+              style={[styles.cardWrapper, { marginRight: 8 }]}
             >
               {task === "math" ? (
                 <Recess style={styles.cardActive}>
@@ -457,7 +463,7 @@ export function Add() {
                   <Text style={styles.cardDescActive}>Solve equations</Text>
                   <Pressable
                     style={styles.previewBtn}
-                    onPress={() => setPreviewType("math")}
+                    onPress={() => show("math")}
                   >
                     <Text style={styles.previewBtnText}>Try Preview</Text>
                   </Pressable>
@@ -468,7 +474,7 @@ export function Add() {
                   <Text style={styles.cardDesc}>Solve equations</Text>
                   <Pressable
                     style={styles.previewBtn}
-                    onPress={() => setPreviewType("math")}
+                    onPress={() => show("math")}
                   >
                     <Text style={styles.previewBtnText}>Try Preview</Text>
                   </Pressable>
@@ -476,9 +482,8 @@ export function Add() {
               )}
             </Pressable>
 
-            {/* Puzzle Card */}
             <Pressable
-              onPress={() => setTask("puzzle")}
+              onPress={() => select("puzzle")}
               style={styles.cardWrapper}
             >
               {task === "puzzle" ? (
@@ -487,7 +492,7 @@ export function Add() {
                   <Text style={styles.cardDescActive}>Drag block to target</Text>
                   <Pressable
                     style={styles.previewBtn}
-                    onPress={() => setPreviewType("puzzle")}
+                    onPress={() => show("puzzle")}
                   >
                     <Text style={styles.previewBtnText}>Try Preview</Text>
                   </Pressable>
@@ -498,7 +503,79 @@ export function Add() {
                   <Text style={styles.cardDesc}>Drag block to target</Text>
                   <Pressable
                     style={styles.previewBtn}
-                    onPress={() => setPreviewType("puzzle")}
+                    onPress={() => show("puzzle")}
+                  >
+                    <Text style={styles.previewBtnText}>Try Preview</Text>
+                  </Pressable>
+                </Surface>
+              )}
+            </Pressable>
+          </View>
+
+          <View style={[styles.cardsRow, { marginTop: 12 }]}>
+            <Pressable
+              onPress={() => select("jigsaw")}
+              style={[styles.cardWrapper, { marginRight: 8 }]}
+            >
+              {task === "jigsaw" ? (
+                <Recess style={styles.cardActive}>
+                  <Text style={styles.cardTitleActive}>Jigsaw</Text>
+                  <Text style={styles.cardDescActive}>Solve jigsaw puzzle</Text>
+                  <Pressable
+                    style={styles.previewBtn}
+                    onPress={() => show("jigsaw")}
+                  >
+                    <Text style={styles.previewBtnText}>Try Preview</Text>
+                  </Pressable>
+                </Recess>
+              ) : (
+                <Surface style={styles.card}>
+                  <Text style={styles.cardTitle}>Jigsaw</Text>
+                  <Text style={styles.cardDesc}>Solve jigsaw puzzle</Text>
+                  <Pressable
+                    style={styles.previewBtn}
+                    onPress={() => show("jigsaw")}
+                  >
+                    <Text style={styles.previewBtnText}>Try Preview</Text>
+                  </Pressable>
+                </Surface>
+              )}
+            </Pressable>
+
+            <Pressable
+              onPress={() => select("barcode")}
+              style={styles.cardWrapper}
+            >
+              {task === "barcode" ? (
+                <Recess style={styles.cardActive}>
+                  <Text style={styles.cardTitleActive}>Barcode/QR</Text>
+                  <Text style={styles.cardDescActive}>Scan barcode or QR</Text>
+                  <Pressable
+                    style={styles.previewBtn}
+                    onPress={() => {
+                      if (!code) {
+                        alert("Scan a barcode or QR code first!");
+                      } else {
+                        show("barcode");
+                      }
+                    }}
+                  >
+                    <Text style={styles.previewBtnText}>Try Preview</Text>
+                  </Pressable>
+                </Recess>
+              ) : (
+                <Surface style={styles.card}>
+                  <Text style={styles.cardTitle}>Barcode/QR</Text>
+                  <Text style={styles.cardDesc}>Scan barcode or QR</Text>
+                  <Pressable
+                    style={styles.previewBtn}
+                    onPress={() => {
+                      if (!code) {
+                        alert("Scan a barcode or QR code first!");
+                      } else {
+                        show("barcode");
+                      }
+                    }}
                   >
                     <Text style={styles.previewBtnText}>Try Preview</Text>
                   </Pressable>
@@ -508,95 +585,309 @@ export function Add() {
           </View>
         </View>
 
-        {/* Math Difficulty Section */}
-        {task === "math" && (
-          <>
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Math Difficulty</Text>
-              <Recess style={styles.difficultyContainer}>
-                {[
-                  { key: "very_easy", label: "V. Easy" },
-                  { key: "easy", label: "Easy" },
-                  { key: "normal", label: "Normal" },
-                  { key: "hard", label: "Hard" },
-                  { key: "very_hard", label: "V. Hard" },
-                ].map((lvl) => {
-                  const isSel = mathDifficulty === lvl.key;
-                  return (
+        <Pressable onPress={() => toggle(!open)} style={styles.optionsHeaderPressable}>
+          <Surface style={styles.optionsHeader}>
+            <View style={styles.optionsHeaderLeft}>
+              <Text style={styles.optionsHeaderTitle}>Configure Challenge</Text>
+              <Text style={styles.optionsHeaderSub}>
+                {task === "math" && `Math • ${difficulty.replace("_", " ")} • ${questions} Qs`}
+                {task === "puzzle" && `Slide Lock • ${size} Boxes`}
+                {task === "jigsaw" && `Jigsaw • ${pieces} Pcs`}
+                {task === "barcode" && `Barcode • ${code ? "Linked" : "Not Scanned"}`}
+              </Text>
+            </View>
+            <Text style={styles.optionsHeaderChevron}>{open ? "▲" : "▼"}</Text>
+          </Surface>
+        </Pressable>
+
+        {open && (
+          <Recess style={styles.optionsContent}>
+            {task === "math" && (
+              <>
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Math Difficulty</Text>
+                  <Recess style={styles.difficultyContainer}>
+                    {[
+                      { key: "very_easy", label: "V. Easy" },
+                      { key: "easy", label: "Easy" },
+                      { key: "normal", label: "Normal" },
+                      { key: "hard", label: "Hard" },
+                      { key: "very_hard", label: "V. Hard" },
+                    ].map((opt) => {
+                      const sel = difficulty === opt.key;
+                      return (
+                        <Pressable
+                          key={opt.key}
+                          onPress={() => level(opt.key as any)}
+                          style={styles.diffPressable}
+                        >
+                          {sel ? (
+                            <Surface style={styles.diffBubbleActive}>
+                              <Text style={styles.diffTextActive}>{opt.label}</Text>
+                            </Surface>
+                          ) : (
+                            <View style={styles.diffBubble}>
+                              <Text style={styles.diffText}>{opt.label}</Text>
+                            </View>
+                          )}
+                        </Pressable>
+                      );
+                    })}
+                  </Recess>
+                </View>
+
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Questions Count</Text>
+                  <View style={styles.stepperContainer}>
                     <Pressable
-                      key={lvl.key}
-                      onPress={() => setMathDifficulty(lvl.key as any)}
-                      style={styles.diffPressable}
+                      onPress={() => total((prev) => Math.max(1, prev - 1))}
+                      style={styles.stepperBtn}
                     >
-                      {isSel ? (
-                        <Surface style={styles.diffBubbleActive}>
-                          <Text style={styles.diffTextActive}>{lvl.label}</Text>
-                        </Surface>
-                      ) : (
-                        <View style={styles.diffBubble}>
-                          <Text style={styles.diffText}>{lvl.label}</Text>
-                        </View>
-                      )}
+                      <Surface style={styles.stepperBtnBox}>
+                        <Text style={styles.stepperBtnText}>-</Text>
+                      </Surface>
                     </Pressable>
-                  );
-                })}
-              </Recess>
-            </View>
+                    <Recess style={styles.stepperValueBox}>
+                      <Text style={styles.stepperValueText}>
+                        {questions} {questions === 1 ? "Question" : "Questions"}
+                      </Text>
+                    </Recess>
+                    <Pressable
+                      onPress={() => total((prev) => Math.min(10, prev + 1))}
+                      style={styles.stepperBtn}
+                    >
+                      <Surface style={styles.stepperBtnBox}>
+                        <Text style={styles.stepperBtnText}>+</Text>
+                      </Surface>
+                    </Pressable>
+                  </View>
+                </View>
+              </>
+            )}
 
-            {/* Questions Count */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Questions Count</Text>
-              <View style={styles.stepperContainer}>
-                <Pressable
-                  onPress={() => setMathQuestionCount((prev) => Math.max(1, prev - 1))}
-                  style={styles.stepperBtn}
-                >
-                  <Surface style={styles.stepperBtnBox}>
-                    <Text style={styles.stepperBtnText}>-</Text>
-                  </Surface>
-                </Pressable>
-
-                <Recess style={styles.stepperValueBox}>
-                  <Text style={styles.stepperValueText}>
-                    {mathQuestionCount} {mathQuestionCount === 1 ? "Question" : "Questions"}
-                  </Text>
-                </Recess>
-
-                <Pressable
-                  onPress={() => setMathQuestionCount((prev) => Math.min(10, prev + 1))}
-                  style={styles.stepperBtn}
-                >
-                  <Surface style={styles.stepperBtnBox}>
-                    <Text style={styles.stepperBtnText}>+</Text>
-                  </Surface>
-                </Pressable>
+            {task === "puzzle" && (
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Puzzle Box Count (Difficulty)</Text>
+                <View style={styles.stepperContainer}>
+                  <Pressable
+                    onPress={() => boxes((prev) => Math.max(2, prev - 1))}
+                    style={styles.stepperBtn}
+                  >
+                    <Surface style={styles.stepperBtnBox}>
+                      <Text style={styles.stepperBtnText}>-</Text>
+                    </Surface>
+                  </Pressable>
+                  <Recess style={styles.stepperValueBox}>
+                    <Text style={styles.stepperValueText}>
+                      {size} {size === 1 ? "Box" : "Boxes"}
+                    </Text>
+                  </Recess>
+                  <Pressable
+                    onPress={() => boxes((prev) => Math.min(10, prev + 1))}
+                    style={styles.stepperBtn}
+                  >
+                    <Surface style={styles.stepperBtnBox}>
+                      <Text style={styles.stepperBtnText}>+</Text>
+                    </Surface>
+                  </Pressable>
+                </View>
               </View>
-            </View>
-          </>
+            )}
+
+            {task === "jigsaw" && (
+              <>
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Jigsaw Pieces</Text>
+                  <View style={styles.snoozeRow}>
+                    {[
+                      { key: 4, label: "4 Pcs (2x2)" },
+                      { key: 9, label: "9 Pcs (3x3)" },
+                      { key: 16, label: "16 Pcs (4x4)" },
+                    ].map((opt) => {
+                      const sel = pieces === opt.key;
+                      return (
+                        <Pressable
+                          key={opt.key}
+                          onPress={() => count(opt.key)}
+                          style={styles.snoozeCol}
+                        >
+                          {sel ? (
+                            <Recess style={styles.snoozePillActive}>
+                              <Text style={styles.snoozeTextActive}>{opt.label}</Text>
+                            </Recess>
+                          ) : (
+                            <Surface style={styles.snoozePill}>
+                              <Text style={styles.snoozeText}>{opt.label}</Text>
+                            </Surface>
+                          )}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Jigsaw Image</Text>
+                  <View style={styles.jigsawImageRow}>
+                    <Pressable
+                      onPress={() => paint("default_1")}
+                      style={[styles.jigsawThumbWrapper, picture === "default_1" && styles.jigsawThumbWrapperActive]}
+                    >
+                      <Image source={require("../../assets/jigsaw_default_1.png")} style={styles.jigsawThumb} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => paint("default_2")}
+                      style={[styles.jigsawThumbWrapper, picture === "default_2" && styles.jigsawThumbWrapperActive]}
+                    >
+                      <Image source={require("../../assets/jigsaw_default_2.png")} style={styles.jigsawThumb} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => paint("default_3")}
+                      style={[styles.jigsawThumbWrapper, picture === "default_3" && styles.jigsawThumbWrapperActive]}
+                    >
+                      <Image source={require("../../assets/jigsaw_default_3.png")} style={styles.jigsawThumb} />
+                    </Pressable>
+                    {!picture.startsWith("default_") && picture !== "" && (
+                      <Pressable
+                        onPress={() => {}}
+                        style={[styles.jigsawThumbWrapper, styles.jigsawThumbWrapperActive]}
+                      >
+                        <Image source={{ uri: picture }} style={styles.jigsawThumb} />
+                      </Pressable>
+                    )}
+                  </View>
+                  <Pressable onPress={upload} style={styles.jigsawUploadBtn}>
+                    <Surface style={styles.jigsawUploadBtnBox}>
+                      <Text style={styles.jigsawUploadBtnText}>+ Choose Custom Image</Text>
+                    </Surface>
+                  </Pressable>
+                </View>
+
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Crop Preview</Text>
+                  <View style={styles.previewGridContainer}>
+                    <Image
+                      source={
+                        picture === "default_1"
+                          ? require("../../assets/jigsaw_default_1.png")
+                          : picture === "default_2"
+                          ? require("../../assets/jigsaw_default_2.png")
+                          : picture === "default_3"
+                          ? require("../../assets/jigsaw_default_3.png")
+                          : { uri: picture }
+                      }
+                      style={styles.previewGridImage}
+                    />
+                    <View style={styles.gridOverlay}>
+                      {Array.from({ length: Math.round(Math.sqrt(pieces)) - 1 }).map((_, idx) => {
+                        const pos = `${((idx + 1) / Math.round(Math.sqrt(pieces))) * 100}%`;
+                        return (
+                          <React.Fragment key={idx}>
+                            <View style={[styles.gridLineV, { left: pos as any }]} />
+                            <View style={[styles.gridLineH, { top: pos as any }]} />
+                          </React.Fragment>
+                        );
+                      })}
+                    </View>
+                  </View>
+                </View>
+              </>
+            )}
+
+            {task === "barcode" && (
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Registered Barcode/QR</Text>
+                <Surface style={styles.soundCard}>
+                  <View style={styles.soundCardLeft}>
+                    <Text style={styles.soundLabel}>
+                      {code ? "Target Code" : "No Barcode/QR Registered"}
+                    </Text>
+                    <Text style={styles.soundNameText}>
+                      {code ? `${code} (${type})` : "Scan a barcode or QR code to link"}
+                    </Text>
+                  </View>
+                  <Pressable onPress={() => show("register")}>
+                    <Surface style={styles.soundSelectBtn}>
+                      <Text style={styles.soundSelectBtnText}>
+                        {code ? "Change" : "Scan"}
+                      </Text>
+                    </Surface>
+                  </Pressable>
+                </Surface>
+              </View>
+            )}
+          </Recess>
         )}
 
-        {/* Puzzle Box Count Section */}
-        {task === "puzzle" && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Snooze Duration</Text>
+          <View style={styles.snoozeRow}>
+            {["5", "10", "15"].map((opt) => {
+              const sel = option === opt;
+              const label = `${opt} Min`;
+              return (
+                <Pressable
+                  key={opt}
+                  onPress={() => choose(opt as any)}
+                  style={styles.snoozeCol}
+                >
+                  {sel ? (
+                    <Recess style={styles.snoozePillActive}>
+                      <Text style={styles.snoozeTextActive}>{label}</Text>
+                    </Recess>
+                  ) : (
+                    <Surface style={styles.snoozePill}>
+                      <Text style={styles.snoozeText}>{label}</Text>
+                    </Surface>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={[styles.snoozeRow, { marginTop: 10 }]}>
+            {["20", "25", "custom"].map((opt) => {
+              const sel = option === opt;
+              const label = opt === "custom" ? "Custom" : `${opt} Min`;
+              return (
+                <Pressable
+                  key={opt}
+                  onPress={() => choose(opt as any)}
+                  style={styles.snoozeCol}
+                >
+                  {sel ? (
+                    <Recess style={styles.snoozePillActive}>
+                      <Text style={styles.snoozeTextActive}>{label}</Text>
+                    </Recess>
+                  ) : (
+                    <Surface style={styles.snoozePill}>
+                      <Text style={styles.snoozeText}>{label}</Text>
+                    </Surface>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {option === "custom" && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Puzzle Box Count</Text>
+            <Text style={styles.sectionTitle}>Custom Snooze Duration</Text>
             <View style={styles.stepperContainer}>
               <Pressable
-                onPress={() => setPuzzleBoxCount((prev) => Math.max(2, prev - 1))}
+                onPress={() => adjust((prev) => Math.max(1, prev - 1))}
                 style={styles.stepperBtn}
               >
                 <Surface style={styles.stepperBtnBox}>
                   <Text style={styles.stepperBtnText}>-</Text>
                 </Surface>
               </Pressable>
-
               <Recess style={styles.stepperValueBox}>
                 <Text style={styles.stepperValueText}>
-                  {puzzleBoxCount} {puzzleBoxCount === 1 ? "Box" : "Boxes"}
+                  {custom} {custom === 1 ? "Minute" : "Minutes"}
                 </Text>
               </Recess>
-
               <Pressable
-                onPress={() => setPuzzleBoxCount((prev) => Math.min(10, prev + 1))}
+                onPress={() => adjust((prev) => Math.min(60, prev + 1))}
                 style={styles.stepperBtn}
               >
                 <Surface style={styles.stepperBtnBox}>
@@ -607,46 +898,106 @@ export function Add() {
           </View>
         )}
 
-        {/* Action Buttons */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Max Snoozes Allowed</Text>
+          <View style={styles.stepperContainer}>
+            <Pressable
+              onPress={() => limit((prev) => Math.max(0, prev - 1))}
+              style={styles.stepperBtn}
+            >
+              <Surface style={styles.stepperBtnBox}>
+                <Text style={styles.stepperBtnText}>-</Text>
+              </Surface>
+            </Pressable>
+            <Recess style={styles.stepperValueBox}>
+              <Text style={styles.stepperValueText}>
+                {max === 0 ? "Unlimited Snoozes" : max === 1 ? "1 Snooze Only" : `${max} Snoozes Max`}
+              </Text>
+            </Recess>
+            <Pressable
+              onPress={() => limit((prev) => Math.min(10, prev + 1))}
+              style={styles.stepperBtn}
+            >
+              <Surface style={styles.stepperBtnBox}>
+                <Text style={styles.stepperBtnText}>+</Text>
+              </Surface>
+            </Pressable>
+          </View>
+        </View>
+
         <View style={styles.actionsRow}>
           <View style={styles.actionBtn}>
-            <Button label="Save" press={handleSave} />
+            <Button label="Save" press={submit} />
           </View>
           <View style={{ width: 20 }} />
           <View style={styles.actionBtn}>
-            <Button label="Cancel" press={handleCancel} />
+            <Button label="Cancel" press={cancel} />
           </View>
         </View>
       </ScrollView>
 
-      {/* Interactive Fullscreen Preview Modal */}
       <Modal
-        visible={previewType !== null}
+        visible={preview !== null}
         animationType="slide"
         transparent={false}
       >
         <GestureHandlerRootView style={{ flex: 1 }}>
           <View style={{ flex: 1, backgroundColor: "#2E3239" }}>
-            {previewType === "math" && (
+            {preview === "math" && (
               <MathChallenge
                 isPreview={true}
-                mathDifficulty={mathDifficulty}
-                mathQuestionCount={mathQuestionCount}
-                onClosePreview={() => setPreviewType(null)}
+                mathDifficulty={difficulty}
+                mathQuestionCount={questions}
+                onClosePreview={() => show(null)}
                 onSuccess={() => {
                   alert("Preview Challenge Solved!");
-                  setPreviewType(null);
+                  show(null);
                 }}
               />
             )}
-            {previewType === "puzzle" && (
+            {preview === "puzzle" && (
               <PuzzleChallenge
                 isPreview={true}
-                puzzleBoxCount={puzzleBoxCount}
-                onClosePreview={() => setPreviewType(null)}
+                puzzleBoxCount={size}
+                onClosePreview={() => show(null)}
                 onSuccess={() => {
                   alert("Preview Challenge Solved!");
-                  setPreviewType(null);
+                  show(null);
+                }}
+              />
+            )}
+            {preview === "jigsaw" && (
+              <Jigsaw
+                preview={true}
+                pieces={pieces}
+                uri={picture}
+                close={() => show(null)}
+                success={() => {
+                  alert("Preview Challenge Solved!");
+                  show(null);
+                }}
+              />
+            )}
+            {preview === "barcode" && (
+              <Barcode
+                preview={true}
+                code={code}
+                type={type}
+                close={() => show(null)}
+                success={() => {
+                  alert("Preview Challenge Solved!");
+                  show(null);
+                }}
+              />
+            )}
+            {preview === "register" && (
+              <Barcode
+                preview={true}
+                close={() => show(null)}
+                onScan={(scannedCode, scannedType) => {
+                  save(scannedCode);
+                  format(scannedType);
+                  show(null);
                 }}
               />
             )}
@@ -1038,5 +1389,138 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "bold",
     textAlign: "center",
+  },
+  snoozeRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  snoozeCol: {
+    flex: 1,
+    marginHorizontal: 4,
+  },
+  snoozePill: {
+    height: 40,
+    borderRadius: 12,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  snoozePillActive: {
+    height: 40,
+    borderRadius: 12,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#2E3239",
+  },
+  snoozeText: {
+    color: "#888",
+    fontSize: 12,
+    fontWeight: "bold",
+  },
+  snoozeTextActive: {
+    color: "#FF4D4D",
+    fontSize: 12,
+    fontWeight: "bold",
+  },
+  jigsawImageRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 15,
+  },
+  jigsawThumbWrapper: {
+    width: 60,
+    height: 60,
+    borderRadius: 10,
+    overflow: "hidden",
+    marginRight: 12,
+    borderWidth: 2,
+    borderColor: "transparent",
+  },
+  jigsawThumbWrapperActive: {
+    borderColor: "#FF4D4D",
+  },
+  jigsawThumb: {
+    width: "100%",
+    height: "100%",
+  },
+  jigsawUploadBtn: {
+    marginBottom: 10,
+  },
+  jigsawUploadBtnBox: {
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  jigsawUploadBtnText: {
+    color: "#FF4D4D",
+    fontSize: 13,
+    fontWeight: "bold",
+  },
+  previewGridContainer: {
+    width: 200,
+    height: 200,
+    borderRadius: 16,
+    overflow: "hidden",
+    alignSelf: "center",
+    position: "relative",
+    borderWidth: 1,
+    borderColor: "#3E434D",
+  },
+  previewGridImage: {
+    width: "100%",
+    height: "100%",
+  },
+  gridOverlay: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  gridLineV: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    width: 1.5,
+    backgroundColor: "rgba(255, 255, 255, 0.6)",
+  },
+  gridLineH: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    height: 1.5,
+    backgroundColor: "rgba(255, 255, 255, 0.6)",
+  },
+  optionsHeaderPressable: {
+    marginBottom: 15,
+  },
+  optionsHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderRadius: 16,
+  },
+  optionsHeaderLeft: {
+    flex: 1,
+  },
+  optionsHeaderTitle: {
+    color: "#FFF",
+    fontSize: 15,
+    fontWeight: "bold",
+  },
+  optionsHeaderSub: {
+    color: "#FF4D4D",
+    fontSize: 12,
+    fontWeight: "600",
+    marginTop: 2,
+  },
+  optionsHeaderChevron: {
+    color: "#FF4D4D",
+    fontSize: 16,
+    fontWeight: "bold",
+  },
+  optionsContent: {
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 20,
+    backgroundColor: "#2E3239",
   },
 });

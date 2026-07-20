@@ -2,62 +2,54 @@ import React from "react";
 import { View, StyleSheet } from "react-native";
 
 export function Surface({ children, style }: any) {
-  const flatStyle = StyleSheet.flatten(style) || {};
+  const flat = StyleSheet.flatten(style) || {};
+  const outer: any = {};
+  const inner: any = {};
 
-  // Extract layout/positioning styles to apply only to the outer shadow wrapper
-  const {
-    margin,
-    marginHorizontal,
-    marginVertical,
-    marginTop,
-    marginBottom,
-    marginLeft,
-    marginRight,
-    position,
-    left,
-    top,
-    bottom,
-    right,
-    flex,
-    alignSelf,
-    width,
-    height,
-    borderRadius,
-    ...innerStyle
-  } = flatStyle;
+  const keys = Object.keys(flat);
+  const words = [
+    "margin",
+    "marginHorizontal",
+    "marginVertical",
+    "marginTop",
+    "marginBottom",
+    "marginLeft",
+    "marginRight",
+    "position",
+    "left",
+    "top",
+    "bottom",
+    "right",
+    "flex",
+    "alignSelf",
+    "width",
+    "height",
+    "borderRadius",
+  ];
 
-  const outerStyles = {
-    margin,
-    marginHorizontal,
-    marginVertical,
-    marginTop,
-    marginBottom,
-    marginLeft,
-    marginRight,
-    position,
-    left,
-    top,
-    bottom,
-    right,
-    flex,
-    alignSelf,
-    width,
-    height,
-    borderRadius: borderRadius ?? 20,
-  };
+  for (const key of keys) {
+    if (words.includes(key)) {
+      outer[key] = flat[key];
+    } else {
+      inner[key] = flat[key];
+    }
+  }
+
+  const radius = flat.borderRadius ?? 20;
+  outer.borderRadius = radius;
 
   return (
-    <View style={[styles.outer, outerStyles]}>
+    <View style={[styles.outer, outer]}>
       <View
         style={[
           styles.inner,
           {
-            borderRadius: borderRadius ?? 20,
-            flex: flex ? 1 : undefined,
-            width: width ? "100%" : undefined,
-            height: height ? "100%" : undefined,
+            borderRadius: radius,
+            flex: flat.flex ? 1 : undefined,
+            width: flat.width ? "100%" : undefined,
+            height: flat.height ? "100%" : undefined,
           },
-          innerStyle,
+          inner,
         ]}
       >
         {children}

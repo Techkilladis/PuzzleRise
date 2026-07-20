@@ -265,12 +265,10 @@ export function Puzzle({
     initializeGame();
   }, [puzzleBoxCount, boardDimensions]);
 
-  // Inactivity timer effect
   useEffect(() => {
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
-          // Timer ran out! Reset progress to Box 1, reshuffle holes
           initializeGame();
           return 60;
         }
@@ -329,9 +327,6 @@ export function Puzzle({
             </Text>
           </View>
         </View>
-        <Recess style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
-        </Recess>
       </View>
 
       <Text style={styles.instructionText}>

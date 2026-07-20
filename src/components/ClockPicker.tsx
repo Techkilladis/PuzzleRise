@@ -8,81 +8,77 @@ interface ClockPickerProps {
   hour: number;
   minute: number;
   ampm: "AM" | "PM";
-  onChange: (hour: number, minute: number, ampm: "AM" | "PM") => void;
+  change: (hour: number, minute: number, ampm: "AM" | "PM") => void;
   mode: "hours" | "minutes";
-  setMode: (mode: "hours" | "minutes") => void;
+  set: (mode: "hours" | "minutes") => void;
 }
 
 export function ClockPicker({
   hour,
   minute,
   ampm,
-  onChange,
+  change,
   mode,
-  setMode,
+  set,
 }: ClockPickerProps) {
-  // Dimension parameters
-  const clockSize = 220;
-  const center = clockSize / 2;
+  const size = 220;
+  const center = size / 2;
   const radius = 80;
 
-  const handleTouch = (x: number, y: number) => {
+  const handle = (x: number, y: number) => {
     const dx = x - center;
     const dy = y - center;
     let angle = Math.atan2(dy, dx) * (180 / Math.PI);
-    let degrees = angle + 90;
-    if (degrees < 0) degrees += 360;
+    let deg = angle + 90;
+    if (deg < 0) deg += 360;
 
     if (mode === "hours") {
-      let selectedHour = Math.round(degrees / 30);
-      if (selectedHour === 0) selectedHour = 12;
-      onChange(selectedHour, minute, ampm);
+      let val = Math.round(deg / 30);
+      if (val === 0) val = 12;
+      change(val, minute, ampm);
     } else {
-      let selectedMinute = Math.round(degrees / 6) % 60;
-      onChange(hour, selectedMinute, ampm);
+      let val = Math.round(deg / 6) % 60;
+      change(hour, val, ampm);
     }
   };
 
-  const panGesture = Gesture.Pan()
+  const pan = Gesture.Pan()
     .runOnJS(true)
-    .onStart((e) => handleTouch(e.x, e.y))
-    .onUpdate((e) => handleTouch(e.x, e.y))
+    .onStart((e) => handle(e.x, e.y))
+    .onUpdate((e) => handle(e.x, e.y))
     .onEnd(() => {
       if (mode === "hours") {
-        // Automatically switch to minutes selection after setting the hour
-        setTimeout(() => setMode("minutes"), 300);
+        setTimeout(() => set("minutes"), 300);
       }
     });
 
-  const tapGesture = Gesture.Tap()
+  const tap = Gesture.Tap()
     .runOnJS(true)
-    .onStart((e) => handleTouch(e.x, e.y))
+    .onStart((e) => handle(e.x, e.y))
     .onEnd(() => {
       if (mode === "hours") {
-        setTimeout(() => setMode("minutes"), 300);
+        setTimeout(() => set("minutes"), 300);
       }
     });
 
-  const gesture = Gesture.Simultaneous(panGesture, tapGesture);
+  const gesture = Gesture.Simultaneous(pan, tap);
 
-  // Hand rotation angle calculations
-  const handAngle = mode === "hours" ? (hour % 12) * 30 : minute * 6;
+  const angle = mode === "hours" ? (hour % 12) * 30 : minute * 6;
 
-  // Render numbers on clock face
   const numbers = [];
   if (mode === "hours") {
     for (let i = 1; i <= 12; i++) {
-      const angleRad = (i * 30 - 90) * (Math.PI / 180);
-      const tx = center + radius * Math.cos(angleRad);
-      const ty = center + radius * Math.sin(angleRad);
-      const isSelected = i === hour;
+      const rad = (i * 30 - 90) * (Math.PI / 180);
+      const tx = center + radius * Math.cos(rad);
+      const ty = center + radius * Math.sin(rad);
+      const sel = i === hour;
       numbers.push(
         <Text
           key={i}
           style={[
             styles.number,
             { left: tx - 14, top: ty - 14 },
-            isSelected && styles.selectedNumber,
+            sel && styles.selectedNumber,
           ]}
         >
           {i}
@@ -91,21 +87,21 @@ export function ClockPicker({
     }
   } else {
     for (let i = 0; i < 12; i++) {
-      const value = i * 5;
-      const angleRad = (i * 30 - 90) * (Math.PI / 180);
-      const tx = center + radius * Math.cos(angleRad);
-      const ty = center + radius * Math.sin(angleRad);
-      const isSelected = Math.round(minute / 5) * 5 === value;
+      const val = i * 5;
+      const rad = (i * 30 - 90) * (Math.PI / 180);
+      const tx = center + radius * Math.cos(rad);
+      const ty = center + radius * Math.sin(rad);
+      const sel = Math.round(minute / 5) * 5 === val;
       numbers.push(
         <Text
-          key={value}
+          key={val}
           style={[
             styles.number,
             { left: tx - 14, top: ty - 14 },
-            isSelected && styles.selectedNumber,
+            sel && styles.selectedNumber,
           ]}
         >
-          {value.toString().padStart(2, "0")}
+          {val.toString().padStart(2, "0")}
         </Text>
       );
     }
@@ -113,10 +109,9 @@ export function ClockPicker({
 
   return (
     <View style={styles.container}>
-      {/* Time Display Header */}
       <View style={styles.header}>
         <View style={styles.timeReadout}>
-          <Pressable onPress={() => setMode("hours")}>
+          <Pressable onPress={() => set("hours")}>
             <Text
               style={[
                 styles.timeText,
@@ -127,7 +122,7 @@ export function ClockPicker({
             </Text>
           </Pressable>
           <Text style={[styles.timeText, styles.inactiveTime]}>:</Text>
-          <Pressable onPress={() => setMode("minutes")}>
+          <Pressable onPress={() => set("minutes")}>
             <Text
               style={[
                 styles.timeText,
@@ -139,9 +134,8 @@ export function ClockPicker({
           </Pressable>
         </View>
 
-        {/* AM/PM Neumorphic Selector */}
         <View style={styles.ampmToggle}>
-          <Pressable onPress={() => onChange(hour, minute, "AM")}>
+          <Pressable onPress={() => change(hour, minute, "AM")}>
             {ampm === "AM" ? (
               <Recess style={styles.ampmBtnActive}>
                 <Text style={styles.ampmTextActive}>AM</Text>
@@ -153,7 +147,7 @@ export function ClockPicker({
             )}
           </Pressable>
           <View style={{ width: 10 }} />
-          <Pressable onPress={() => onChange(hour, minute, "PM")}>
+          <Pressable onPress={() => change(hour, minute, "PM")}>
             {ampm === "PM" ? (
               <Recess style={styles.ampmBtnActive}>
                 <Text style={styles.ampmTextActive}>PM</Text>
@@ -167,24 +161,18 @@ export function ClockPicker({
         </View>
       </View>
 
-      {/* Interactive Clock Face */}
       <GestureDetector gesture={gesture}>
         <View style={styles.clockOuter}>
           <Recess style={styles.clockInner}>
             {numbers}
-            
-            {/* Hand container that is centered and has a height equal to the diameter (140px) */}
             <View
               style={[
                 styles.handContainer,
-                { transform: [{ rotate: `${handAngle}deg` }] },
+                { transform: [{ rotate: `${angle}deg` }] },
               ]}
             >
-              {/* The actual hand occupies the top half of this container */}
               <View style={styles.hand} />
             </View>
-            
-            {/* Center Pin */}
             <View style={styles.centerPin} />
           </Recess>
         </View>

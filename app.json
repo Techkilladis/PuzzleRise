@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "alarm-app",
+    "name": "PuzzleRise",
     "slug": "alarm-app",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -10,15 +10,17 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#2C2F36"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.puzzlerise.alarm"
     },
     "android": {
+      "package": "com.puzzlerise.alarm",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#2C2F36"
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
@@ -27,7 +29,10 @@
         "android.permission.USE_EXACT_ALARM",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.RECEIVE_BOOT_COMPLETED",
-        "android.permission.WAKE_LOCK"
+        "android.permission.WAKE_LOCK",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.USE_FULL_SCREEN_INTENT"
       ]
     },
     "web": {
@@ -35,7 +40,30 @@
     },
     "plugins": [
       "expo-asset",
-      "expo-notifications"
-    ]
+      "expo-notifications",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow this app to access your camera to scan barcodes for dismissing alarms.",
+          "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "compileSdkVersion": 35,
+            "targetSdkVersion": 35
+          }
+        }
+      ],
+      "./withAndroidWakeScreen.js",
+      "./withCustomAlarmSound.js"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "6cbb13d6-2326-4420-a8b3-c1f2de5080d4"
+      }
+    }
   }
 }

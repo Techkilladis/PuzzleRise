@@ -3,57 +3,68 @@ import { View, StyleSheet } from "react-native";
 import { Recess } from "./Recess";
 
 export function Clock() {
-  const [time, setTime] = useState(new Date());
+  const [time, set] = useState(new Date());
 
   useEffect(() => {
-    // Update immediately on mount
-    setTime(new Date());
+    set(new Date());
     const timer = setInterval(() => {
-      setTime(new Date());
+      set(new Date());
     }, 1000);
     return () => clearInterval(timer);
   }, []);
 
-  const secDeg = time.getSeconds() * 6;
-  const minDeg = time.getMinutes() * 6 + time.getSeconds() * 0.1;
-  const hrDeg = (time.getHours() % 12) * 30 + time.getMinutes() * 0.5;
+  const sec = time.getSeconds() * 6;
+  const min = time.getMinutes() * 6 + time.getSeconds() * 0.1;
+  const hour = (time.getHours() % 12) * 30 + time.getMinutes() * 0.5;
+
+  const ticks = Array.from({ length: 12 }).map((_, idx) => {
+    const rot = idx * 30;
+    return (
+      <View
+        key={idx}
+        style={[
+          styles.tick,
+          { transform: [{ rotate: `${rot}deg` }] },
+        ]}
+      >
+        <View style={idx % 3 === 0 ? styles.major : styles.minor} />
+      </View>
+    );
+  });
 
   return (
     <Recess style={styles.clock}>
-      {/* Hour hand container: centered, size 6x120, hand height 60 */}
+      {ticks}
       <View
         style={[
-          styles.handContainer,
-          styles.hrContainer,
-          { transform: [{ rotate: `${hrDeg}deg` }] },
+          styles.hand,
+          styles.hr,
+          { transform: [{ rotate: `${hour}deg` }] },
         ]}
       >
-        <View style={styles.hrHand} />
+        <View style={styles.hLine} />
       </View>
 
-      {/* Minute hand container: centered, size 4x180, hand height 90 */}
       <View
         style={[
-          styles.handContainer,
-          styles.minContainer,
-          { transform: [{ rotate: `${minDeg}deg` }] },
+          styles.hand,
+          styles.mn,
+          { transform: [{ rotate: `${min}deg` }] },
         ]}
       >
-        <View style={styles.minHand} />
+        <View style={styles.mLine} />
       </View>
 
-      {/* Second hand container: centered, size 2x200, hand height 100 */}
       <View
         style={[
-          styles.handContainer,
-          styles.secContainer,
-          { transform: [{ rotate: `${secDeg}deg` }] },
+          styles.hand,
+          styles.sc,
+          { transform: [{ rotate: `${sec}deg` }] },
         ]}
       >
-        <View style={styles.secHand} />
+        <View style={styles.sLine} />
       </View>
 
-      {/* Center dot */}
       <View style={styles.dot} />
     </Recess>
   );
@@ -66,43 +77,66 @@ const styles = StyleSheet.create({
     borderRadius: 125,
     position: "relative",
   },
-  handContainer: {
+  tick: {
+    position: "absolute",
+    left: 125,
+    top: 125,
+    width: 2,
+    height: 250,
+    marginLeft: -1,
+    marginTop: -125,
+    alignItems: "center",
+    justifyContent: "flex-start",
+  },
+  major: {
+    width: 3,
+    height: 12,
+    backgroundColor: "#FF4D4D",
+    borderRadius: 1.5,
+  },
+  minor: {
+    width: 1.5,
+    height: 6,
+    backgroundColor: "#555",
+    borderRadius: 0.75,
+  },
+  hand: {
     position: "absolute",
     left: 125,
     top: 125,
     justifyContent: "flex-start",
   },
-  hrContainer: {
+  hr: {
     width: 6,
     height: 120,
     marginLeft: -3,
     marginTop: -60,
   },
-  minContainer: {
+  mn: {
     width: 4,
     height: 180,
     marginLeft: -2,
     marginTop: -90,
   },
-  secContainer: {
+  sc: {
     width: 2,
     height: 200,
     marginLeft: -1,
     marginTop: -100,
   },
-  hrHand: {
+  hLine: {
     width: "100%",
     height: 60,
     backgroundColor: "#ccc",
     borderRadius: 3,
   },
-  minHand: {
+  mLine: {
     width: "100%",
     height: 90,
     backgroundColor: "#aaa",
     borderRadius: 2,
   },
-  secHand: {
+  sLine: {
     width: "100%",
     height: 100,
     backgroundColor: "#FF4D4D",
@@ -120,4 +154,3 @@ const styles = StyleSheet.create({
     marginTop: -6,
   },
 });
-

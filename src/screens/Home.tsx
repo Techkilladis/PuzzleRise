@@ -1,152 +1,161 @@
-import React, { useMemo } from "react";
-import { View, Text, ScrollView, StyleSheet, Pressable } from "react-native";
+import React, { useMemo, useEffect } from "react";
+import { View, Text, ScrollView, StyleSheet, Pressable, Platform } from "react-native";
 import { store } from "../store";
 import { Clock } from "../components/Clock";
 import { Surface } from "../components/Surface";
 import { Toggle } from "../components/Toggle";
-import { getNextAlarmDate } from "../utils/notifications";
+import { getNextAlarmDate as date } from "../utils/notifications";
+import RNAlarmModule from "react-native-alarmageddon";
 
 export function Home() {
   const {
     navigate: nav,
     alarms,
-    toggle: toggleAlarm,
-    delete: deleteAlarm,
-    setEditingId,
+    toggle,
+    delete: remove,
+    setEditingId: edit,
   } = store() as any;
 
-  const sortedAlarms = useMemo(() => {
+  useEffect(() => {
+    async function check() {
+      if (Platform.OS === "android") {
+        await RNAlarmModule.ensurePermissions();
+      }
+    }
+    check();
+  }, []);
+
+  const sorted = useMemo(() => {
     const now = new Date();
     return [...alarms].sort((a: any, b: any) => {
       if (a.on !== b.on) {
         return a.on ? -1 : 1;
       }
-      const timeA = getNextAlarmDate(a, now).getTime();
-      const timeB = getNextAlarmDate(b, now).getTime();
-      return timeA - timeB;
+      const da = date(a, now).getTime();
+      const db = date(b, now).getTime();
+      return da - db;
     });
   }, [alarms]);
 
-  const handleEdit = (id: string) => {
-    setEditingId(id);
+  const press = (id: string) => {
+    edit(id);
     nav("add");
   };
 
-  const getRepeatLabel = (repeatDays: number[]) => {
-    if (!repeatDays || repeatDays.length === 0) return "Once";
-    if (repeatDays.length === 7) return "Everyday";
-    const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    return repeatDays.map((d) => DAYS_SHORT[d - 1]).join(", ");
+  const label = (days: number[]) => {
+    if (!days || days.length === 0) return "Once";
+    if (days.length === 7) return "Everyday";
+    const list = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    return days.map((d) => list[d - 1]).join(", ");
   };
 
-  const formatAlarmTime = (hour: number, minute: number, ampm: "AM" | "PM") => {
-    return `${hour}:${minute.toString().padStart(2, "0")} ${ampm}`;
+  const format = (h: number, m: number, ap: "AM" | "PM") => {
+    return `${h}:${m.toString().padStart(2, "0")} ${ap}`;
   };
 
-  const getNextAlarmText = () => {
-    const activeAlarms = alarms.filter((a: any) => a.on);
-    if (activeAlarms.length === 0) return "No active alarms";
+  const status = () => {
+    const active = alarms.filter((a: any) => a.on);
+    if (active.length === 0) return "No active alarms";
 
-    let minDiffMs = Infinity;
-    let nextAlarm = null;
+    let min = Infinity;
+    let next = null;
     const now = new Date();
 
-    for (const alarm of activeAlarms) {
-      let hour24 = alarm.hour;
-      if (alarm.ampm === "PM" && alarm.hour < 12) hour24 += 12;
-      if (alarm.ampm === "AM" && alarm.hour === 12) hour24 = 0;
+    for (const a of active) {
+      let val = a.hour;
+      if (a.ampm === "PM" && a.hour < 12) val += 12;
+      if (a.ampm === "AM" && a.hour === 12) val = 0;
 
       let target = new Date();
-      target.setHours(hour24);
-      target.setMinutes(alarm.minute);
+      target.setHours(val);
+      target.setMinutes(a.minute);
       target.setSeconds(0);
       target.setMilliseconds(0);
 
-      if (alarm.repeatDays && alarm.repeatDays.length > 0) {
-        const currentDayOfWeek = now.getDay() + 1;
-        for (const day of alarm.repeatDays) {
-          let dayDiff = day - currentDayOfWeek;
-          if (dayDiff < 0) dayDiff += 7;
+      if (a.repeatDays && a.repeatDays.length > 0) {
+        const w = now.getDay() + 1;
+        for (const d of a.repeatDays) {
+          let diff = d - w;
+          if (diff < 0) diff += 7;
 
-          const potentialTarget = new Date(target);
-          potentialTarget.setDate(target.getDate() + dayDiff);
+          const temp = new Date(target);
+          temp.setDate(target.getDate() + diff);
 
-          if (dayDiff === 0 && potentialTarget.getTime() <= now.getTime()) {
-            potentialTarget.setDate(potentialTarget.getDate() + 7);
+          if (diff === 0 && temp.getTime() <= now.getTime()) {
+            temp.setDate(temp.getDate() + 7);
           }
 
-          const diff = potentialTarget.getTime() - now.getTime();
-          if (diff < minDiffMs) {
-            minDiffMs = diff;
-            nextAlarm = alarm;
+          const offset = temp.getTime() - now.getTime();
+          if (offset < min) {
+            min = offset;
+            next = a;
           }
         }
       } else {
         if (target.getTime() <= now.getTime()) {
           target.setDate(target.getDate() + 1);
         }
-        const diff = target.getTime() - now.getTime();
-        if (diff < minDiffMs) {
-          minDiffMs = diff;
-          nextAlarm = alarm;
+        const offset = target.getTime() - now.getTime();
+        if (offset < min) {
+          min = offset;
+          next = a;
         }
       }
     }
 
-    if (!nextAlarm) return "No active alarms";
+    if (!next) return "No active alarms";
 
-    const totalMinutes = Math.floor(minDiffMs / (1000 * 60));
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
+    const total = Math.floor(min / (1000 * 60));
+    const hours = Math.floor(total / 60);
+    const minutes = total % 60;
 
-    const nameText = nextAlarm.name ? ` "${nextAlarm.name}"` : "";
+    const name = next.name ? ` "${next.name}"` : "";
     if (hours === 0) {
-      return `Next alarm${nameText} in ${minutes}m`;
+      return `Next alarm${name} in ${minutes}m`;
     }
-    return `Next alarm${nameText} in ${hours}h ${minutes}m`;
+    return `Next alarm${name} in ${hours}h ${minutes}m`;
   };
 
   return (
     <View style={styles.base}>
       <Text style={styles.title}>ALARM</Text>
       
-      {/* Clock Visualization */}
       <View style={styles.clockContainer}>
         <Clock />
       </View>
 
-      {/* Next Alarm Status Banner */}
       <View style={styles.statusContainer}>
-        <View style={styles.statusBox}>
-          <Text style={styles.statusText}>{getNextAlarmText()}</Text>
-        </View>
+        <Surface style={styles.statusBox}>
+          <Text style={styles.statusText}>{status()}</Text>
+        </Surface>
       </View>
 
-      {/* Alarms List */}
+
+
       <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
-        {sortedAlarms.length === 0 ? (
+        {sorted.length === 0 ? (
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyText}>No Alarms Configured</Text>
             <Text style={styles.emptySubtext}>Tap + to create a new alarm</Text>
           </View>
         ) : (
-          sortedAlarms.map((item: any) => (
+          sorted.map((item: any) => (
             <Surface key={item.id} style={styles.card}>
               <Pressable
-                onPress={() => handleEdit(item.id)}
+                onPress={() => press(item.id)}
                 style={styles.alarmInfo}
               >
                 <Text style={styles.time}>
-                  {formatAlarmTime(item.hour, item.minute, item.ampm)}
+                  {format(item.hour, item.minute, item.ampm)}
                 </Text>
                 <Text style={styles.name}>{item.name}</Text>
                 <View style={styles.metadataRow}>
                   <Text style={styles.repeatLabel}>
-                    {getRepeatLabel(item.repeatDays)}
+                    {label(item.repeatDays)}
                   </Text>
                   <Text style={styles.divider}>•</Text>
                   <Text style={styles.challengeLabel}>
-                    {item.task === "math" ? "Math" : "Puzzle"}
+                    {item.task === "math" ? "🧮 Math" : item.task === "jigsaw" ? "🧩 Jigsaw" : item.task === "barcode" ? "📷 Barcode" : "🧩 Slide Lock"}
                   </Text>
                 </View>
               </Pressable>
@@ -154,10 +163,10 @@ export function Home() {
               <View style={styles.cardActions}>
                 <Toggle
                   on={item.on}
-                  toggle={() => toggleAlarm(item.id)}
+                  toggle={() => toggle(item.id)}
                 />
                 <Pressable
-                  onPress={() => deleteAlarm(item.id)}
+                  onPress={() => remove(item.id)}
                   style={styles.deleteBtn}
                 >
                   <Surface style={styles.deleteBox}>
@@ -170,7 +179,6 @@ export function Home() {
         )}
       </ScrollView>
 
-      {/* Floating Action Button */}
       <View style={styles.fabContainer}>
         <Pressable onPress={() => nav("add")}>
           <Surface style={styles.fab}>
@@ -202,20 +210,21 @@ const styles = StyleSheet.create({
   statusContainer: {
     alignItems: "center",
     marginBottom: 20,
+    paddingHorizontal: 20,
   },
   statusBox: {
-    paddingVertical: 8,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    backgroundColor: "#1E2125",
+    paddingVertical: 10,
+    paddingHorizontal: 24,
+    borderRadius: 14,
+    borderColor: "#FF4D4D",
     borderWidth: 1,
-    borderColor: "#3E434D",
   },
   statusText: {
     color: "#FF4D4D",
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "bold",
     letterSpacing: 0.5,
+    textAlign: "center",
   },
   list: {
     flex: 1,
@@ -311,11 +320,54 @@ const styles = StyleSheet.create({
     borderRadius: 30,
     alignItems: "center",
     justifyContent: "center",
+    borderColor: "#FF4D4D",
+    borderWidth: 1,
   },
   fabText: {
     color: "#FF4D4D",
     fontSize: 32,
     fontWeight: "bold",
     lineHeight: 32,
+  },
+  warningCard: {
+    margin: 20,
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#FF4D4D",
+  },
+  warningTitle: {
+    color: "#FF4D4D",
+    fontSize: 16,
+    fontWeight: "bold",
+    marginBottom: 6,
+  },
+  warningText: {
+    color: "#AAA",
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 12,
+  },
+  warningButtons: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  warningBtn: {
+    flex: 1,
+    minWidth: 120,
+  },
+  warningBtnBox: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  warningBtnText: {
+    color: "#FFF",
+    fontSize: 12,
+    fontWeight: "bold",
+    textAlign: "center",
   },
 });
